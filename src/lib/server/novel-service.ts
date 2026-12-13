@@ -163,6 +163,13 @@ async function llmRequest(system: string, prompt: string, options: {
         const missing = [!LLM_BASE_URL && 'LLM_BASE_URL', !LLM_API_KEY && 'LLM_API_KEY', !LLM_MODEL && 'LLM_MODEL'].filter(Boolean)
         fail(`模型接口尚未配置完整，缺少：${missing.join('、')}`, 502)
     }
+    console.log('\n========== [LLM 请求] ==========')
+    console.log('模型:', LLM_MODEL, '| 温度:', options.temperature ?? LLM_TEMPERATURE, '| max_tokens:', options.maxTokens ?? LLM_MAX_OUTPUT_TOKENS, '| stream:', Boolean(options.stream))
+    console.log('---------- system ----------')
+    console.log(system)
+    console.log('---------- user ----------')
+    console.log(prompt)
+    console.log('========== [LLM 请求结束] ==========\n')
     let lastError = '未知错误'
     for (let attempt = 0; attempt <= LLM_MAX_RETRIES; attempt++) {
         try {

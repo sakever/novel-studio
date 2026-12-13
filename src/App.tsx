@@ -239,7 +239,10 @@ function App() {
         try {
             const response = await fetch(
                 `/api/projects/${project.id}/chapters/${chapter.id}/generate-draft-stream`, {
-                    method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}', signal: controller.signal,
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: '{}',
+                    signal: controller.signal,
                 })
             const result = await readDraftStream(response, text => {
                 if (!controller.signal.aborted) buffered += text
@@ -407,13 +410,17 @@ function App() {
         && preview.revision === chapter.updated_at && !dirty && !busy
         && (preview.field === 'outline' || !!preview.text.trim())
     useHotkeys([
-        {combo: 'mod+s', handler: () => {
-            if (view === 'studio' && dirty && !busy && chapter) void saveAndFlash()
-        }},
+        {
+            combo: 'mod+s', handler: () => {
+                if (view === 'studio' && dirty && !busy && chapter) void saveAndFlash()
+            }
+        },
         {combo: 'mod+enter', handler: () => adoptReady && adoptPreview()},
-        {combo: 'escape', handler: () => {
-            if (inputModal && !busy) setInputModal(null)
-        }},
+        {
+            combo: 'escape', handler: () => {
+                if (inputModal && !busy) setInputModal(null)
+            }
+        },
     ])
 
     // 有未保存内容（章节或设定）时，关闭/刷新页面前提醒
@@ -433,8 +440,8 @@ function App() {
     const pendingProposals = proposals.filter(p => p.status === 'pending')
 
     const proposalCard = (p: Proposal) => <ProposalCard key={p.id} proposal={p} chapters={chapters} project={project}
-                                                      busy={busy} dirty={dirty}
-                                                      onApprove={approveProposal} onReject={rejectProposal}/>
+                                                        busy={busy} dirty={dirty}
+                                                        onApprove={approveProposal} onReject={rejectProposal}/>
 
     const sidebarProps = {
         projects, project, chapters, chapterId: chapter?.id, view, pendingProposals: pendingProposals.length,
@@ -476,7 +483,8 @@ function App() {
                     </div>
                     <div className="flex gap-3">
                         <Button size="lg" onClick={() => setModal('project')}><Plus size={17}/>创建小说</Button>
-                        <Button size="lg" variant="outline" onClick={openDemo} disabled={!!busy || offline}>打开示例</Button>
+                        <Button size="lg" variant="outline" onClick={openDemo}
+                                disabled={!!busy || offline}>打开示例</Button>
                     </div>
                 </div> : <>
                     {view === 'studio' && (
@@ -504,7 +512,8 @@ function App() {
                                                      if (next) chooseChapter(next); else openChapterModal()
                                                  }}/>
                                 ) : (
-                                    <div className="flex flex-1 flex-col items-center justify-center gap-4 rounded-lg border border-dashed border-line px-6 py-16 text-center">
+                                    <div
+                                        className="flex flex-1 flex-col items-center justify-center gap-4 rounded-lg border border-dashed border-line px-6 py-16 text-center">
                                         <h3 className="font-serif text-lg">故事从第一章开始</h3>
                                         <p className="text-sm text-muted-foreground">先写下第一个冲突，其他设定可以随时补充。</p>
                                         <Button onClick={openChapterModal}><Plus size={16}/>新建第一章</Button>
@@ -513,11 +522,11 @@ function App() {
                             </div>
                             <div className="w-full shrink-0 space-y-4 xl:w-72">
                                 {chapter && <ChapterInfoRail chapter={chapter} project={project} busy={busy}
-                                                            confirmed={confirmed}
-                                                            pendingCount={pendingProposals.filter(p => p.chapter_id === chapter.id).length}
-                                                            onOutline={openOutlineModal}
-                                                            onDraft={generateDraft} onReview={review}
-                                                            onExtract={extractMemory}/>}
+                                                             confirmed={confirmed}
+                                                             pendingCount={pendingProposals.filter(p => p.chapter_id === chapter.id).length}
+                                                             onOutline={openOutlineModal}
+                                                             onDraft={generateDraft} onReview={review}
+                                                             onExtract={extractMemory}/>}
                                 <SearchRail busy={busy} onSearch={onSearch}
                                             onChoose={id => {
                                                 const found = chapters.find(c => c.id === id)
@@ -584,8 +593,8 @@ function App() {
         <ConflictDialog conflict={conflict} onClose={() => setConflict(null)}/>
 
         <ProjectModal open={modal === 'project'} form={projectForm} busy={busy}
-                     onForm={patch => setProjectForm({...projectForm, ...patch})}
-                     onCancel={() => setModal(null)} onSubmit={createProject}/>
+                      onForm={patch => setProjectForm({...projectForm, ...patch})}
+                      onCancel={() => setModal(null)} onSubmit={createProject}/>
         <CharacterModal open={modal === 'character'} form={characterForm} busy={busy}
                         onForm={patch => setCharacterForm({...characterForm, ...patch})}
                         onCancel={() => setModal(null)} onSubmit={saveCharacter}/>
@@ -596,7 +605,8 @@ function App() {
                                 onInstruction={setGenInstruction} onCancel={() => setModal(null)}
                                 onSubmit={generateCharacter}/>
         <ReviewModal open={modal === 'review'} reviewText={reviewText} onCancel={() => setModal(null)}/>
-        <InputModal state={inputModal} busy={busy} onValue={value => setInputModal(current => current && {...current, value})}
+        <InputModal state={inputModal} busy={busy}
+                    onValue={value => setInputModal(current => current && {...current, value})}
                     onCancel={() => setInputModal(null)} onSubmit={submitInputModal}/>
         <Toaster position="bottom-right" richColors/>
     </TooltipProvider>

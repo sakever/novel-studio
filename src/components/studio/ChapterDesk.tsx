@@ -50,7 +50,8 @@ export default function ChapterDesk(p: Props) {
     const bodyWords = chapter.body.replace(/\s/g, '').length
     const wordCount = formatNumber(bodyWords)
     const minutes = Math.max(1, Math.round(bodyWords / 300))
-    return <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-panel shadow-[0_16px_44px_rgba(0,0,0,.24)]">
+    return <section
+        className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-panel shadow-[0_16px_44px_rgba(0,0,0,.24)]">
         {/* hero 头区：章节定位 + 保存入口 */}
         <header className="hero-banner relative flex items-center gap-5 border-b border-line px-7 py-6">
             <div aria-hidden
@@ -127,7 +128,12 @@ export default function ChapterDesk(p: Props) {
                                 <span className={fieldLabel}>本章目标（与「章节细纲」同步）</span>
                                 <textarea rows={2} value={outline.goal}
                                           className="min-h-20 w-full resize-y rounded-lg border border-input bg-panel-raised px-3 py-2.5 text-sm leading-relaxed outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20"
-                                          onChange={e => p.onEdit({outline: JSON.stringify({...outline, goal: e.target.value})})}/>
+                                          onChange={e => p.onEdit({
+                                              outline: JSON.stringify({
+                                                  ...outline,
+                                                  goal: e.target.value
+                                              })
+                                          })}/>
                             </label>
                         ) : (
                             <p className="text-xs leading-relaxed text-muted-foreground sm:col-span-2">
@@ -145,10 +151,16 @@ export default function ChapterDesk(p: Props) {
                     <OutlineFields outline={outline} onChange={value => p.onEdit({outline: JSON.stringify(value)})}/>
                 </fieldset>
             ) : (
-                <div className="mx-auto max-w-[46em] space-y-4 px-6 py-6">
+                <div className="mx-auto max-w-[55em] space-y-4 px-6 py-6">
                     {!chapter.outline &&
                         <Button variant="outline" size="sm" disabled={!!busy}
-                                onClick={() => p.onEdit({outline: JSON.stringify({goal: '', beats: ['', ''], ending: ''})})}>
+                                onClick={() => p.onEdit({
+                                    outline: JSON.stringify({
+                                        goal: '',
+                                        beats: ['', ''],
+                                        ending: ''
+                                    })
+                                })}>
                             手写短章纲
                         </Button>}
                     <textarea aria-label="章纲编辑器" disabled={!!busy} value={chapter.outline}
@@ -158,14 +170,14 @@ export default function ChapterDesk(p: Props) {
                 </div>
             ))}
             {tab === 'body' && (
-                <div className="mx-auto max-w-[40em] px-6 py-6">
-                    <textarea aria-label="正文编辑器" readOnly={confirmed} disabled={!!busy} value={chapter.body}
+                <div className="mx-auto max-w-[55em] px-6 py-6">
+                    <textarea aria-label="正文编辑器" disabled={!!busy} value={chapter.body}
                               className="min-h-[60vh] w-full resize-none bg-transparent font-serif text-[17px] leading-[2] outline-none placeholder:text-muted-foreground"
                               onChange={e => p.onEdit({body: e.target.value})}
                               placeholder="从第一个行动写起，或根据章纲生成正文。"/>
                     {confirmed &&
                         <p className="mt-4 rounded-lg border border-moss/30 bg-moss/10 px-3 py-2 text-xs text-moss">
-                            这份正文是已确认记忆的来源，当前已锁定。
+                            本章已有已确认记忆。修改正文后，记忆不会自动同步，可在「记忆中心」手动订正。
                         </p>}
                 </div>
             )}

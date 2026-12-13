@@ -324,6 +324,36 @@ function App() {
         flash('已丢弃提案')
     })
 
+    // ---------- 记忆手动编辑 ----------
+    const reloadMemory = useCallback(async () => {
+        if (!project) return
+        const [m, props] = await Promise.all([api.getMemory(project.id), api.getProposals(project.id)])
+        setMemory(m)
+        setProposals(props)
+    }, [project])
+
+    const editMemory = async (fn: (projectId: string) => Promise<unknown>) => {
+        if (!project) return
+        try {
+            await fn(project.id)
+            await reloadMemory()
+        } catch (e) {
+            if (!isConflict(e)) flash(e instanceof Error ? e.message : '保存记忆失败', 'error')
+        }
+    }
+
+    const editSummary = (chapterId: string, summary: string, expectedRevision: string) =>
+        editMemory(id => api.patchChapter(id, chapterId, {summary, expected_revision: expectedRevision}))
+    const updateEvent = (id: string, patch: Record<string, unknown>) =>
+        editMemory(projectId => api.updateMemoryEvent(projectId, id, patch))
+    const deleteEvent = (id: string) => editMemory(projectId => api.deleteMemoryEvent(projectId, id))
+    const updateForeshadowing = (id: string, patch: Record<string, unknown>) =>
+        editMemory(projectId => api.updateForeshadowing(projectId, id, patch))
+    const deleteForeshadowing = (id: string) => editMemory(projectId => api.deleteForeshadowing(projectId, id))
+    const updateKnowledge = (id: string, patch: Record<string, unknown>) =>
+        editMemory(projectId => api.updateKnowledge(projectId, id, patch))
+    const deleteKnowledge = (id: string) => editMemory(projectId => api.deleteKnowledge(projectId, id))
+
     const saveProjectSettings = () => run('save-project', async () => {
         if (!project) return
         const updated = await api.updateProject(project.id, {
@@ -549,7 +579,11 @@ function App() {
                                         }}/>
                     )}
                     {view === 'memory' && (
-                        <MemoryView memory={memory}>
+                        <MemoryView memory={memory}
+                                    onEditSummary={editSummary}
+                                    onUpdateEvent={updateEvent} onDeleteEvent={deleteEvent}
+                                    onUpdateForeshadowing={updateForeshadowing} onDeleteForeshadowing={deleteForeshadowing}
+                                    onUpdateKnowledge={updateKnowledge} onDeleteKnowledge={deleteKnowledge}>
                             {pendingProposals.map(proposalCard)}
                         </MemoryView>
                     )}

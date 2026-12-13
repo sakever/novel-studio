@@ -106,3 +106,29 @@
 .ai-rail-glow {
     background-image: radial-gradient(ellipse at 100% 100%, rgba(101, 81, 235, 0.22), transparent 45%);
 }
+
+/* 自定义滚动条，贴合深空工作台（正文长文滚动时不再露出系统默认滚动条） */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(150, 155, 184, 0.32) transparent;
+}
+::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+::-webkit-scrollbar-thumb {
+    background: rgba(150, 155, 184, 0.28);
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: rgba(150, 155, 184, 0.5);
+    background-clip: padding-box;
+}
+::-webkit-scrollbar-corner {
+    background: transparent;
+}

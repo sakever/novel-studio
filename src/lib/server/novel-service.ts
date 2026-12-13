@@ -625,26 +625,23 @@ export async function dispatchApi(method: string, segments: string[], body: any 
         if (segments[2] === 'chapters' && segments[3] && segments.length === 4 && verb === 'GET') return chapterById(projectId, segments[3])
         if (segments[2] === 'chapters' && segments[3] && segments.length === 4 && verb === 'PATCH') {
             const chapterId = segments[3]
-            const data = Object.fromEntries(Object.entries(body).filter(([key]) => ['title', 'outline', 'body', 'status'].includes(key)))
+            const data = Object.fromEntries(Object.entries(body).filter(([key]) => ['title', 'outline', 'body', 'summary', 'status'].includes(key)))
             for (const [key, value] of Object.entries(data)) if (value == null) fail(`${key} 不能为 null`, 400)
             const result = transaction(() => {
                 const chapter = chapterById(projectId, chapterId)
                 if (body.expected_revision && body.expected_revision !== chapter.updated_at) fail('章节已更新，请重新加载后再应用生成内容。', 409)
-                if (data.body !== undefined && data.body !== chapter.body && one(`SELECT 1
-                                                                                  FROM memory_proposals
-                                                                                  WHERE project_id = ?
-                                                                                    AND chapter_id = ?
-                                                                                    AND status = 'approved' LIMIT 1`, projectId, chapterId)) {
-                    fail('本章已有批准的记忆提案，不能修改正文。', 409)
-                }
-                if (Object.entries(data).some(([key, value]) => chapter[key] !== value)) {
+                const nextBody = data.body !== undefined ? data.body : chapter.body
+                // 状态自动推导：正文从无到有（或仍是空纲）→ 草稿
+                let status = data.status !== undefined ? data.status : chapter.status
+                if (String(nextBody || '').trim() && status === 'planning') status = 'draft'
+                if (Object.entries(data).some(([key, value]) => chapter[key] !== value) || status !== chapter.status) {
                     const updated: SqlRow = {
-                        ...chapter, ...data,
-                        word_count: wordCount(data.body ?? chapter.body),
+                        ...chapter, ...data, status,
+                        word_count: wordCount(nextBody),
                         updated_at: new Date(Math.max(Date.now(), new Date(chapter.updated_at).getTime() + 1)).toISOString()
                     }
-                    run('UPDATE chapters SET title=?,outline=?,body=?,status=?,word_count=?,updated_at=? WHERE id=? AND project_id=?',
-                        updated.title, updated.outline, updated.body, updated.status, updated.word_count, updated.updated_at, chapterId, projectId)
+                    run('UPDATE chapters SET title=?,outline=?,body=?,summary=?,status=?,word_count=?,updated_at=? WHERE id=? AND project_id=?',
+                        updated.title, updated.outline, updated.body, updated.summary, updated.status, updated.word_count, updated.updated_at, chapterId, projectId)
                     updateFts(updated)
                     return updated
                 }
@@ -706,6 +703,9 @@ export async function dispatchApi(method: string, segments: string[], body: any 
                 const review = isDemo
                     ? '## 演示审查结果\n\n本次审查使用演示规则。正式审查时建议依次检查：\n1. 本章目标是否清晰，是否有真正阻碍；\n2. 人物是否基于自己的动机行动；\n3. 是否产生新信息或改变局势；\n4. 情绪是否有铺垫和反馈；\n5. 结尾是否自然推动下一章；\n6. 是否重复解释、重复描写或用旁白替代场景。\n\n演示模式只展示规则提示，不代表本章通过质量审查。'
                     : await llmGenerate(SYSTEM_EDITOR, reviewPrompt(context, chapter), {temperature: 0.35})
+                if (['planning', 'draft'].includes(String(chapter.status))) {
+                    run('UPDATE chapters SET status=?,updated_at=? WHERE id=?', 'reviewed', now(), chapterId)
+                }
                 return {review, warnings, is_demo: isDemo}
             }
             if (action === 'extract-memory' && verb === 'POST') {
@@ -792,7 +792,7 @@ export async function dispatchApi(method: string, segments: string[], body: any 
                     if (one("SELECT 1 FROM memory_proposals WHERE project_id=? AND chapter_id=? AND status='approved' LIMIT 1", projectId, chapter.id)) fail('本章已有已批准的记忆提案', 409)
                     const payload = fromJson<any>(proposal.payload_json, {})
                     const timestamp = now()
-                    run('UPDATE chapters SET summary=?,updated_at=? WHERE id=?', payload.summary || '', timestamp, chapter.id)
+                    run('UPDATE chapters SET summary=?,status=?,updated_at=? WHERE id=?', payload.summary || '', 'published', timestamp, chapter.id)
                     run("UPDATE memory_proposals SET status='approved',reviewed_at=? WHERE id=?", timestamp, proposalId)
 
                     for (const ev of payload.events || []) {
@@ -895,6 +895,12 @@ export async function dispatchApi(method: string, segments: string[], body: any 
             }
         }
         if (segments[2] === 'memory' && segments.length === 3 && verb === 'GET') return getMemory(projectId)
+        if (segments[2] === 'memory' && segments[3] === 'events' && segments[4] && verb === 'PATCH') return updateMemoryEvent(projectId, segments[4], body)
+        if (segments[2] === 'memory' && segments[3] === 'events' && segments[4] && verb === 'DELETE') return deleteMemoryRow(projectId, segments[4], 'events')
+        if (segments[2] === 'memory' && segments[3] === 'foreshadowings' && segments[4] && verb === 'PATCH') return updateForeshadowing(projectId, segments[4], body)
+        if (segments[2] === 'memory' && segments[3] === 'foreshadowings' && segments[4] && verb === 'DELETE') return deleteMemoryRow(projectId, segments[4], 'foreshadowings')
+        if (segments[2] === 'memory' && segments[3] === 'knowledge' && segments[4] && verb === 'PATCH') return updateKnowledge(projectId, segments[4], body)
+        if (segments[2] === 'memory' && segments[3] === 'knowledge' && segments[4] && verb === 'DELETE') return deleteMemoryRow(projectId, segments[4], 'knowledge_changes')
         if (segments[2] === 'characters' && segments[3] === 'generate' && verb === 'POST') {
             const project = projectById(projectId)
             const rows = all('SELECT name,role,profile FROM characters WHERE project_id=? ORDER BY updated_at DESC LIMIT 30', projectId)
@@ -940,8 +946,8 @@ export async function dispatchApi(method: string, segments: string[], body: any 
                 const columns = fields.map(key => `${key}=excluded.${key}`).join(',')
                 run(`INSERT INTO project_methodology_overrides(project_id, method_id, ${fields.join(',')})
                      VALUES (${Array(fields.length + 2).fill('?').join(',')}) ON CONFLICT(project_id,method_id) DO
-                     UPDATE
-                     SET ${columns}`,
+                        UPDATE
+                            SET ${columns}`,
                     projectId, segments[3], ...fields.map(key => body[key] === null ? null : (key === 'enabled_override' ? Number(body[key]) : body[key])))
             }
             return methodologiesForProject(projectId, project.genre).find(item => item.id === segments[3])
@@ -971,7 +977,7 @@ function getMemory(projectId: string) {
     const events = all('SELECT * FROM events WHERE project_id=? ORDER BY chapter_number DESC LIMIT 100', projectId)
     const knowledge = all('SELECT * FROM knowledge_changes WHERE project_id=? ORDER BY chapter_number DESC LIMIT 200', projectId)
     const foreshadowings = all('SELECT * FROM foreshadowings WHERE project_id=? ORDER BY introduced_chapter', projectId)
-    const summaries = all("SELECT id,number,title,summary,status FROM chapters WHERE project_id=? AND summary<>'' ORDER BY number DESC LIMIT 30", projectId).reverse()
+    const summaries = all("SELECT id,number,title,summary,status,updated_at FROM chapters WHERE project_id=? AND summary<>'' ORDER BY number DESC LIMIT 30", projectId).reverse()
     const pending = one("SELECT COUNT(*) AS n FROM memory_proposals WHERE project_id=? AND status='pending'", projectId)?.n || 0
     return {
         characters,
@@ -982,6 +988,52 @@ function getMemory(projectId: string) {
         summaries,
         pending_proposals: pending
     }
+}
+
+function updateMemoryEvent(projectId: string, id: string, body: any) {
+    projectById(projectId)
+    const row = one('SELECT * FROM events WHERE id=? AND project_id=?', id, projectId)
+    if (!row) fail('事件不存在', 404)
+    run('UPDATE events SET description=?,story_time=?,event_type=? WHERE id=? AND project_id=?',
+        body.description != null ? requireString(body.description) : row.description,
+        body.story_time != null ? requireString(body.story_time) : row.story_time,
+        body.event_type != null ? requireString(body.event_type) : row.event_type,
+        id, projectId)
+    return one('SELECT * FROM events WHERE id=? AND project_id=?', id, projectId)
+}
+
+function updateForeshadowing(projectId: string, id: string, body: any) {
+    projectById(projectId)
+    const row = one('SELECT * FROM foreshadowings WHERE id=? AND project_id=?', id, projectId)
+    if (!row) fail('伏笔不存在', 404)
+    run('UPDATE foreshadowings SET label=?,description=?,status=?,planned_payoff=? WHERE id=? AND project_id=?',
+        body.label != null ? requireString(body.label) : row.label,
+        body.description != null ? requireString(body.description) : row.description,
+        body.status != null ? requireString(body.status) : row.status,
+        body.planned_payoff != null ? requireString(body.planned_payoff) : row.planned_payoff,
+        id, projectId)
+    return one('SELECT * FROM foreshadowings WHERE id=? AND project_id=?', id, projectId)
+}
+
+function updateKnowledge(projectId: string, id: string, body: any) {
+    projectById(projectId)
+    const row = one('SELECT * FROM knowledge_changes WHERE id=? AND project_id=?', id, projectId)
+    if (!row) fail('人物知识记录不存在', 404)
+    run('UPDATE knowledge_changes SET character_name=?,fact=?,source=?,certainty=? WHERE id=? AND project_id=?',
+        body.character_name != null ? requireString(body.character_name) : row.character_name,
+        body.fact != null ? requireString(body.fact) : row.fact,
+        body.source != null ? requireString(body.source) : row.source,
+        body.certainty != null ? requireString(body.certainty) : row.certainty,
+        id, projectId)
+    return one('SELECT * FROM knowledge_changes WHERE id=? AND project_id=?', id, projectId)
+}
+
+function deleteMemoryRow(projectId: string, id: string, table: 'events' | 'foreshadowings' | 'knowledge_changes') {
+    projectById(projectId)
+    const row = one(`SELECT 1 FROM ${table} WHERE id=? AND project_id=?`, id, projectId)
+    if (!row) fail('记录不存在', 404)
+    run(`DELETE FROM ${table} WHERE id=? AND project_id=?`, id, projectId)
+    return {deleted: true, id}
 }
 
 function createCharacter(projectId: string, body: any) {

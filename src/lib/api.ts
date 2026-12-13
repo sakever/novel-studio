@@ -63,6 +63,18 @@ export const api = {
         request(`/projects/${projectId}/memory/proposals/${id}/approve`, {method: 'POST'}),
     rejectProposal: (projectId: string, id: string) =>
         request(`/projects/${projectId}/memory/proposals/${id}/reject`, {method: 'POST'}),
+    updateMemoryEvent: (projectId: string, id: string, patch: Record<string, unknown>) =>
+        request(`/projects/${projectId}/memory/events/${id}`, {method: 'PATCH', body: JSON.stringify(patch)}),
+    deleteMemoryEvent: (projectId: string, id: string) =>
+        request(`/projects/${projectId}/memory/events/${id}`, {method: 'DELETE'}),
+    updateForeshadowing: (projectId: string, id: string, patch: Record<string, unknown>) =>
+        request(`/projects/${projectId}/memory/foreshadowings/${id}`, {method: 'PATCH', body: JSON.stringify(patch)}),
+    deleteForeshadowing: (projectId: string, id: string) =>
+        request(`/projects/${projectId}/memory/foreshadowings/${id}`, {method: 'DELETE'}),
+    updateKnowledge: (projectId: string, id: string, patch: Record<string, unknown>) =>
+        request(`/projects/${projectId}/memory/knowledge/${id}`, {method: 'PATCH', body: JSON.stringify(patch)}),
+    deleteKnowledge: (projectId: string, id: string) =>
+        request(`/projects/${projectId}/memory/knowledge/${id}`, {method: 'DELETE'}),
     generateCharacter: (projectId: string, instruction: string) =>
         request<{ character: any; is_demo: boolean }>(
             `/projects/${projectId}/characters/generate`,

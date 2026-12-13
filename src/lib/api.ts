@@ -5,6 +5,7 @@ export const OFFLINE_MESSAGE = '无法连接 Novel Studio。请确认 Next.js �
 
 export class ApiError extends Error {
     status?: number
+
     constructor(message: string, status?: number) {
         super(message)
         this.status = status
@@ -41,8 +42,11 @@ export const api = {
     getChapters: (id: string) => request<Chapter[]>(`/projects/${id}/chapters`),
     createChapter: (projectId: string, title: string) =>
         request<Chapter>(`/projects/${projectId}/chapters`, {method: 'POST', body: JSON.stringify({title})}),
-    patchChapter: (projectId: string, chapterId: string, patch: Partial<Chapter> & {expected_revision: string}) =>
-        request<Chapter>(`/projects/${projectId}/chapters/${chapterId}`, {method: 'PATCH', body: JSON.stringify(patch)}),
+    patchChapter: (projectId: string, chapterId: string, patch: Partial<Chapter> & { expected_revision: string }) =>
+        request<Chapter>(`/projects/${projectId}/chapters/${chapterId}`, {
+            method: 'PATCH',
+            body: JSON.stringify(patch)
+        }),
     generateOutline: (projectId: string, chapterId: string, instruction: string) =>
         request<{ outline: any; source_revision: string; is_demo: boolean }>(
             `/projects/${projectId}/chapters/${chapterId}/generate-outline`,
@@ -65,7 +69,10 @@ export const api = {
             {method: 'POST', body: JSON.stringify({instruction})}),
     saveCharacter: (projectId: string, characterId: string | undefined, payload: Record<string, unknown>) =>
         characterId
-            ? request(`/projects/${projectId}/characters/${characterId}`, {method: 'PATCH', body: JSON.stringify(payload)})
+            ? request(`/projects/${projectId}/characters/${characterId}`, {
+                method: 'PATCH',
+                body: JSON.stringify(payload)
+            })
             : request(`/projects/${projectId}/characters`, {method: 'POST', body: JSON.stringify(payload)}),
     saveEntity: (projectId: string, entityId: string | undefined, payload: Record<string, unknown>) =>
         entityId

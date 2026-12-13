@@ -99,7 +99,7 @@ ON memory_proposals(project_id, chapter_id)
 WHERE status='approved' AND body_fingerprint IS NOT NULL;
 `
 
-const globalForDb = globalThis as typeof globalThis & {__novelStudioDb?: DatabaseSync}
+const globalForDb = globalThis as typeof globalThis & { __novelStudioDb?: DatabaseSync }
 export const db = globalForDb.__novelStudioDb ?? new DatabaseSync(DB_PATH)
 globalForDb.__novelStudioDb = db
 
@@ -107,32 +107,38 @@ db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeou
 db.exec(SCHEMA)
 
 function ensureColumn(table: string, column: string, definition: string) {
-  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{name: string}>
-  if (!columns.some(item => item.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>
+    if (!columns.some(item => item.name === column)) db.exec(`ALTER TABLE ${table}
+        ADD COLUMN ${column} ${definition}`)
 }
+
 ensureColumn('projects', 'is_demo', 'INTEGER NOT NULL DEFAULT 0')
 ensureColumn('memory_proposals', 'body_fingerprint', 'TEXT')
 ensureColumn('memory_proposals', 'is_demo', 'INTEGER NOT NULL DEFAULT 0')
 ensureColumn('foreshadowings', 'updated_chapter', 'INTEGER')
 
 export type SqlRow = Record<string, any>
+
 export function all<T extends SqlRow = SqlRow>(sql: string, ...params: any[]): T[] {
-  return db.prepare(sql).all(...params) as T[]
+    return db.prepare(sql).all(...params) as T[]
 }
+
 export function one<T extends SqlRow = SqlRow>(sql: string, ...params: any[]): T | undefined {
-  return db.prepare(sql).get(...params) as T | undefined
+    return db.prepare(sql).get(...params) as T | undefined
 }
+
 export function run(sql: string, ...params: any[]) {
-  return db.prepare(sql).run(...params)
+    return db.prepare(sql).run(...params)
 }
+
 export function transaction<T>(fn: () => T): T {
-  db.exec('BEGIN IMMEDIATE')
-  try {
-    const value = fn()
-    db.exec('COMMIT')
-    return value
-  } catch (error) {
-    db.exec('ROLLBACK')
-    throw error
-  }
+    db.exec('BEGIN IMMEDIATE')
+    try {
+        const value = fn()
+        db.exec('COMMIT')
+        return value
+    } catch (error) {
+        db.exec('ROLLBACK')
+        throw error
+    }
 }

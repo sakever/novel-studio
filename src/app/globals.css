@@ -1,0 +1,106 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* 深空工作台 — 唯一允许出现裸色值的地方 */
+:root {
+  --background: #0d0f1c;
+  --foreground: #f2f3ff;
+
+  --panel: #181b2d;
+  --panel-raised: #20243a;
+
+  --muted: #282d47;
+  --muted-foreground: #969bb8;
+
+  --border: rgba(164, 171, 220, 0.13);
+  --input: rgba(164, 171, 220, 0.16);
+  --ring: #9b8cff;
+
+  --amber: #f2b85e;
+  --amber-deep: #d9a04a;
+  --amber-foreground: #241a08;
+  --moss: #64c69a;
+  --danger: #f07e88;
+
+  --primary: #7968ff;
+  --primary-foreground: #ffffff;
+  --secondary: #20243a;
+  --secondary-foreground: #f2f3ff;
+  --accent: #242943;
+  --accent-foreground: #f2f3ff;
+  --destructive: #f07e88;
+  --destructive-foreground: #1c0f11;
+  --card: #181b2d;
+  --card-foreground: #f2f3ff;
+  --popover: #20243a;
+  --popover-foreground: #f2f3ff;
+
+  --radius: 0.625rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-panel: var(--panel);
+  --color-panel-raised: var(--panel-raised);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-amber: var(--amber);
+  --color-amber-deep: var(--amber-deep);
+  --color-amber-foreground: var(--amber-foreground);
+  --color-moss: var(--moss);
+  --color-danger: var(--danger);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+
+  --font-sans: "Segoe UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  --font-serif: "Noto Serif SC", "Source Han Serif SC", "SimSun", serif;
+
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    background-image: radial-gradient(ellipse at 72% -10%, rgba(86, 73, 177, 0.17), transparent 36%);
+    background-attachment: fixed;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--primary) 35%, transparent);
+  }
+}
+
+/* 章节工作台 hero 头区渐变背景（效果图风格） */
+.hero-banner {
+  background-image:
+    radial-gradient(ellipse at 85% 20%, rgba(121, 104, 255, 0.22), transparent 60%),
+    linear-gradient(90deg, rgba(21, 24, 43, 0.96) 0%, rgba(27, 28, 52, 0.74) 38%, rgba(24, 24, 48, 0.18) 100%);
+}
+
+/* 创作助手卡片的角落辉光 */
+.ai-rail-glow {
+  background-image: radial-gradient(ellipse at 100% 100%, rgba(101, 81, 235, 0.22), transparent 45%);
+}

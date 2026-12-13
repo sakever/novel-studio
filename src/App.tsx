@@ -1,0 +1,605 @@
+'use client'
+
+import {useCallback, useEffect, useRef, useState} from 'react'
+import {BookOpen, FilePlus2, Plus} from 'lucide-react'
+import {readDraftStream} from './draftStream'
+import {Toaster} from '@/components/ui/sonner'
+import {TooltipProvider} from '@/components/ui/tooltip'
+import {Button} from '@/components/ui/button'
+import {Sheet, SheetContent, SheetTitle} from '@/components/ui/sheet'
+import Sidebar from '@/components/layout/Sidebar'
+import Topbar from '@/components/layout/Topbar'
+import OfflineBanner from '@/components/layout/OfflineBanner'
+import ChapterDesk from '@/components/studio/ChapterDesk'
+import ChapterInfoRail from '@/components/studio/ChapterInfoRail'
+import SearchRail from '@/components/studio/SearchRail'
+import WorldView from '@/components/world/WorldView'
+import CharactersView from '@/components/characters/CharactersView'
+import MemoryView from '@/components/memory/MemoryView'
+import ProposalCard from '@/components/memory/ProposalCard'
+import MethodologyLibrary from '@/components/methodology/MethodologyLibrary'
+import ProjectModal, {EMPTY_PROJECT_FORM, type ProjectForm} from '@/components/modals/ProjectModal'
+import CharacterModal, {EMPTY_CHARACTER_FORM, type CharacterForm} from '@/components/modals/CharacterModal'
+import EntityModal, {EMPTY_ENTITY_FORM, type EntityForm} from '@/components/modals/EntityModal'
+import GenerateCharacterModal from '@/components/modals/GenerateCharacterModal'
+import ReviewModal from '@/components/modals/ReviewModal'
+import InputModal, {type InputModalState} from '@/components/modals/InputModal'
+import DirtyNavDialog from '@/components/modals/DirtyNavDialog'
+import ConflictDialog, {type ConflictInfo} from '@/components/modals/ConflictDialog'
+import {api, isConflict, isOfflineError} from '@/lib/api'
+import {flash} from '@/lib/toast'
+import {formatNumber, rowsFromState, stateFromRows} from '@/lib/utils'
+import {useHotkeys} from '@/hooks/useHotkeys'
+import type {
+    Chapter, Character, EditorTab, Entity, Health, Memory, ModalKey, Preview, Project, Proposal, ViewKey,
+} from '@/lib/types'
+
+const LAST_PROJECT_KEY = 'novel-studio:lastProjectId'
+
+function App() {
+    const [health, setHealth] = useState<Health | null>(null)
+    const [projects, setProjects] = useState<Project[]>([])
+    const [project, setProject] = useState<Project | null>(null)
+    const [originalProject, setOriginalProject] = useState<Project | null>(null)
+    const [chapters, setChapters] = useState<Chapter[]>([])
+    const [chapter, setChapter] = useState<Chapter | null>(null)
+    const [memory, setMemory] = useState<Memory | null>(null)
+    const [proposals, setProposals] = useState<Proposal[]>([])
+    const [preview, setPreview] = useState<Preview | null>(null)
+    const stream = useRef<AbortController | null>(null)
+    const inFlight = useRef(false)
+    const [view, setView] = useState<ViewKey>('studio')
+    const [busy, setBusy] = useState('')
+    const [modal, setModal] = useState<ModalKey>(null)
+    const [reviewText, setReviewText] = useState('')
+    const [activeEditor, setActiveEditor] = useState<EditorTab>('outline')
+    const [navigation, setNavigation] = useState<(() => void | Promise<void>) | null>(null)
+    const [mobileNav, setMobileNav] = useState(false)
+    const [offline, setOffline] = useState(false)
+    const [projectForm, setProjectForm] = useState<ProjectForm>(EMPTY_PROJECT_FORM)
+    const [characterForm, setCharacterForm] = useState<CharacterForm>(EMPTY_CHARACTER_FORM)
+    const [entityForm, setEntityForm] = useState<EntityForm>(EMPTY_ENTITY_FORM)
+    const [inputModal, setInputModal] = useState<InputModalState | null>(null)
+    const [genInstruction, setGenInstruction] = useState('')
+    const [conflict, setConflict] = useState<ConflictInfo | null>(null)
+
+    const loadProjects = useCallback(async (preferredId?: string) => {
+        const [p, h] = await Promise.all([api.listProjects(), api.health()])
+        setProjects(p)
+        setHealth(h)
+        const selected = p.find(x => x.id === preferredId) || p[0]
+        if (selected) await loadProject(selected.id)
+        else {
+            setProject(null);
+            setOriginalProject(null);
+            setChapters([]);
+            setChapter(null);
+            setMemory(null)
+        }
+    }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+    const loadProject = useCallback(async (id: string) => {
+        const [p, c, m, props] = await Promise.all([
+            api.getProject(id), api.getChapters(id), api.getMemory(id), api.getProposals(id),
+        ])
+        setProject(p);
+        setOriginalProject(p);
+        setChapters(c);
+        setMemory(m);
+        setProposals(props)
+        setChapter(prev => prev && c.some(x => x.id === prev.id) ? (c.find(x => x.id === prev.id) || null) : (c[c.length - 1] || null))
+        localStorage.setItem(LAST_PROJECT_KEY, id)
+    }, [])
+
+    useEffect(() => {
+        loadProjects(localStorage.getItem(LAST_PROJECT_KEY) ?? undefined).then(() => setOffline(false)).catch(e => {
+            if (isOfflineError(e)) setOffline(true); else flash(e.message, 'error')
+        })
+        return () => stream.current?.abort()
+    }, [loadProjects])
+
+    const run = async (key: string, fn: () => Promise<void>) => {
+        if (inFlight.current) return
+        inFlight.current = true
+        setBusy(key)
+        try {
+            await fn()
+        } catch (e) {
+            if (!isConflict(e)) flash(e instanceof Error ? e.message : '操作失败', 'error')
+        } finally {
+            inFlight.current = false
+            setBusy('')
+        }
+    }
+
+    const reconnect = () => run('reconnect', async () => {
+        await loadProjects(project?.id)
+        setOffline(false)
+        flash('应用服务已重新连接')
+    })
+
+    // ---------- 章节与保存（expected_revision 乐观并发，409 走冲突对话框） ----------
+    const original = chapters.find(c => c.id === chapter?.id)
+    const dirty = !!chapter && !!original
+        && ['title', 'outline', 'body'].some(key => chapter[key as 'title' | 'outline' | 'body'] !== original[key as 'title' | 'outline' | 'body'])
+    const worldDirty = !!project && !!originalProject
+        && (['title', 'genre', 'platform', 'premise', 'world_bible', 'style_guide', 'story_outline'] as const)
+            .some(key => project[key] !== originalProject[key])
+        || (!!project && !!originalProject && project.target_words !== originalProject.target_words)
+
+    const saveChapter = async (updates?: Partial<Chapter>): Promise<Chapter | null | undefined> => {
+        if (!project || !chapter) return
+        if (!updates && !dirty) return chapter
+        const {title, outline, body} = chapter
+        try {
+            const saved = await api.patchChapter(project.id, chapter.id,
+                {...(updates ?? {title, outline, body}), expected_revision: chapter.updated_at})
+            setChapter(saved)
+            setChapters(prev => prev.map(x => x.id === saved.id ? saved : x))
+            return saved
+        } catch (e) {
+            if (isConflict(e)) {
+                setConflict({
+                    scope: `「${chapter.title}」在其他地方（可能是另一个浏览器标签页）保存过`,
+                    localText: updates?.body ?? (body || (updates?.outline ?? (outline || title))),
+                    onReload: async () => {
+                        setPreview(null)
+                        await loadProject(project.id)
+                    },
+                })
+                throw e
+            }
+            throw e
+        }
+    }
+
+    const saveAndFlash = () => run('save', async () => {
+        await saveChapter()
+        flash('章节已保存')
+    })
+
+    const navigate = (action: () => void | Promise<void>) => {
+        if (inFlight.current) return
+        const go = async () => {
+            setPreview(null);
+            await action()
+        }
+        if (dirty || worldDirty || preview) setNavigation(() => go)
+        else void run('navigate', go)
+    }
+
+    const chooseChapter = (next: Chapter) => navigate(() => {
+        setChapter(next)
+        setView('studio')
+        setActiveEditor(next.body ? 'body' : 'outline')
+        setMobileNav(false)
+    })
+
+    // ---------- 章纲 / 正文生成 ----------
+    const openChapterModal = () => navigate(() => setInputModal({
+        type: 'chapter',
+        value: `第 ${(chapters[chapters.length - 1]?.number ?? 0) + 1} 章`
+    }))
+    const openOutlineModal = () => setInputModal({type: 'outline', value: ''})
+    const openDemo = () => navigate(async () => {
+        const demo = await api.openDemo()
+        await loadProjects(demo.id)
+        setActiveEditor('outline')
+        setView('studio')
+    })
+
+    const submitInputModal = () => {
+        if (!project || !inputModal) return
+        const key = inputModal.type === 'chapter' ? 'create-chapter' : 'outline'
+        void run(key, async () => {
+            if (inputModal.type === 'chapter') {
+                const title = inputModal.value.trim()
+                const created = await api.createChapter(project.id, title || '未命名章节')
+                setInputModal(null)
+                await loadProject(project.id)
+                setChapter(created)
+                setView('studio')
+                setActiveEditor('outline')
+                flash('章节已创建')
+            } else {
+                if (!chapter) return
+                const instruction = inputModal.value.trim()
+                const saved = await saveChapter()
+                const result = await api.generateOutline(project.id, chapter.id, instruction)
+                setInputModal(null)
+                setPreview({
+                    chapterId: chapter.id,
+                    field: 'outline',
+                    text: '',
+                    outline: result.outline,
+                    revision: saved?.updated_at === result.source_revision ? result.source_revision : undefined,
+                    label: result.is_demo ? '演示章纲' : '章纲预览'
+                })
+                setActiveEditor('outline')
+            }
+        })
+    }
+
+    // SSE 正文生成：delta 先进缓冲，每 120ms 批量刷新到 state，避免长文每字重渲染
+    const generateDraft = () => run('draft', async () => {
+        if (!project || !chapter) return
+        const saved = await saveChapter()
+        const controller = new AbortController()
+        stream.current = controller
+        setActiveEditor('body')
+        setPreview({chapterId: chapter.id, field: 'body', text: '', label: '正在生成正文…'})
+        let buffered = ''
+        const flush = () => {
+            if (!buffered) return
+            const add = buffered
+            buffered = ''
+            setPreview(current => current && {...current, text: current.text + add})
+        }
+        const timer = window.setInterval(flush, 120)
+        try {
+            const response = await fetch(
+                `/api/projects/${project.id}/chapters/${chapter.id}/generate-draft-stream`, {
+                    method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}', signal: controller.signal,
+                })
+            const result = await readDraftStream(response, text => {
+                if (!controller.signal.aborted) buffered += text
+            })
+            flush()
+            if (!controller.signal.aborted) setPreview(current => current && {
+                ...current,
+                revision: saved?.updated_at === result.source_revision ? result.source_revision : undefined,
+                label: result.is_demo ? '演示正文' : '正文预览',
+            })
+        } catch (error) {
+            flush()
+            setPreview(current => current && {
+                ...current,
+                label: controller.signal.aborted ? '已停止，可复制已生成片段' : '生成中断，可复制已生成片段'
+            })
+            if (!controller.signal.aborted) throw error
+        } finally {
+            window.clearInterval(timer)
+            stream.current = null
+        }
+    })
+
+    // 采用预览：仅当预览属于当前章、修订版本一致且无未保存修改时写入（不变量）
+    const adoptPreview = () => run('adopt', async () => {
+        if (!chapter || !preview || preview.chapterId !== chapter.id || preview.revision !== chapter.updated_at || dirty) return
+        const value = preview.outline ? JSON.stringify(preview.outline) : preview.text
+        await saveChapter(preview.field === 'outline' ? {outline: value} : {body: value, status: 'draft'})
+        setPreview(null)
+        flash('已采用并保存')
+    })
+
+    const review = () => run('review', async () => {
+        if (!project || !chapter) return
+        await saveChapter()
+        const result = await api.review(project.id, chapter.id)
+        setReviewText(result.review + (result.warnings.length
+            ? '\n\n## 规则检查提示\n' + result.warnings.map(w => `- [${w.level}] ${w.message}`).join('\n')
+            : '\n\n规则检查未发现已编码的高风险问题。'))
+        setModal('review')
+    })
+
+    const extractMemory = () => run('memory', async () => {
+        if (!project || !chapter) return
+        await saveChapter()
+        const result = await api.extractMemory(project.id, chapter.id)
+        await loadProject(project.id)
+        flash(result.is_demo ? '演示记忆待确认' : '本章记忆待确认')
+        setActiveEditor('memory')
+    })
+
+    const approveProposal = (id: string) => run(`approve-${id}`, async () => {
+        if (!project) return
+        try {
+            await api.approveProposal(project.id, id)
+        } catch (e) {
+            if (isConflict(e)) {
+                setConflict({
+                    scope: '这条提案对应的是旧版正文。正文在提取后被改动过，需要重新提取记忆',
+                    localText: chapter?.body || '',
+                    onReload: async () => {
+                        setPreview(null)
+                        await loadProject(project.id)
+                    },
+                })
+                return
+            }
+            throw e
+        }
+        await loadProject(project.id)
+        flash('已批准记忆提案，摘要与事件写入正式记忆')
+    })
+
+    const rejectProposal = (id: string) => run('reject', async () => {
+        if (!project) return
+        await api.rejectProposal(project.id, id)
+        setProposals(items => items.map(item => item.id === id ? {...item, status: 'rejected'} : item))
+        setMemory(current => current && {...current, pending_proposals: Math.max(0, current.pending_proposals - 1)})
+        flash('已丢弃提案')
+    })
+
+    const saveProjectSettings = () => run('save-project', async () => {
+        if (!project) return
+        const updated = await api.updateProject(project.id, {
+            title: project.title, genre: project.genre, platform: project.platform,
+            target_words: project.target_words, premise: project.premise,
+            world_bible: project.world_bible, style_guide: project.style_guide, story_outline: project.story_outline,
+        })
+        setProject(updated)
+        setOriginalProject(updated)
+        setProjects(prev => prev.map(p => p.id === updated.id ? {...p, ...updated} : p))
+        flash('设定已保存到本地')
+    })
+
+    // ---------- 人物 / 实体 ----------
+    const openCharacterEditor = (c?: Character) => {
+        setCharacterForm(c ? {
+            id: c.id, name: c.name || '', role: c.role || '', profile: c.profile || '',
+            status: c.status || 'alive', state_rows: rowsFromState(c.current_state), effective_chapter: '',
+        } : EMPTY_CHARACTER_FORM)
+        setModal('character')
+    }
+    const openEntityEditor = (e?: Entity) => {
+        setEntityForm(e ? {
+            id: e.id, entity_type: e.entity_type || 'item', name: e.name || '', profile: e.profile || '',
+            status: e.status || 'active', state_rows: rowsFromState(e.current_state), effective_chapter: '',
+        } : EMPTY_ENTITY_FORM)
+        setModal('entity')
+    }
+    const generateCharacter = () => run('generate-character', async () => {
+        if (!project) return
+        const result = await api.generateCharacter(project.id, genInstruction.trim())
+        const c = result.character || {}
+        setCharacterForm({
+            id: '', name: c.name || '', role: c.role || '配角', profile: c.profile || '',
+            status: c.status === 'dead' ? 'dead' : c.status === 'unknown' ? 'unknown' : 'alive',
+            state_rows: rowsFromState(c.current_state), effective_chapter: '',
+        })
+        setModal('character')
+        flash(result.is_demo ? '已生成演示配角，确认后保存；配置通用 API 可按世界观生成专属配角' : '配角候选已生成，请确认或修改后保存')
+    })
+    const saveCharacter = () => run('character', async () => {
+        if (!project || !characterForm.name.trim()) throw new Error('请填写人物名称')
+        const current_state = stateFromRows(characterForm.state_rows)
+        await api.saveCharacter(project.id, characterForm.id || undefined, {
+            name: characterForm.name, role: characterForm.role, profile: characterForm.profile,
+            status: characterForm.status, current_state,
+            ...(characterForm.effective_chapter ? {effective_chapter: Number(characterForm.effective_chapter)} : {}),
+        })
+        await loadProject(project.id)
+        setModal(null)
+        flash(characterForm.id ? '人物档案已更新' : '人物档案已创建')
+    })
+    const saveEntity = () => run('entity', async () => {
+        if (!project || !entityForm.name.trim()) throw new Error('请填写实体名称')
+        const current_state = stateFromRows(entityForm.state_rows)
+        await api.saveEntity(project.id, entityForm.id || undefined, {
+            entity_type: entityForm.entity_type, name: entityForm.name, profile: entityForm.profile,
+            status: entityForm.status, current_state,
+            ...(entityForm.effective_chapter ? {effective_chapter: Number(entityForm.effective_chapter)} : {}),
+        })
+        await loadProject(project.id)
+        setModal(null)
+        flash(entityForm.id ? '实体档案已更新' : '实体档案已创建')
+    })
+
+    const createProject = () => run('create-project', async () => {
+        if (!projectForm.title.trim()) throw new Error('请先填写小说名称')
+        const created = await api.createProject(projectForm)
+        setModal(null)
+        setProjectForm(EMPTY_PROJECT_FORM)
+        await loadProjects(created.id)
+        setView('studio')
+        flash('小说项目已创建')
+    })
+
+    const onSearch = async (query: string) => {
+        if (!project) return []
+        return api.search(project.id, query)
+    }
+
+    // ---------- 全局交互 ----------
+    const confirmed = proposals.some(p => p.chapter_id === chapter?.id && p.status === 'approved')
+    const adoptReady = !!preview && !!chapter && preview.chapterId === chapter.id
+        && preview.revision === chapter.updated_at && !dirty && !busy
+        && (preview.field === 'outline' || !!preview.text.trim())
+    useHotkeys([
+        {combo: 'mod+s', handler: () => {
+            if (view === 'studio' && dirty && !busy && chapter) void saveAndFlash()
+        }},
+        {combo: 'mod+enter', handler: () => adoptReady && adoptPreview()},
+        {combo: 'escape', handler: () => {
+            if (inputModal && !busy) setInputModal(null)
+        }},
+    ])
+
+    // 有未保存内容（章节或设定）时，关闭/刷新页面前提醒
+    useEffect(() => {
+        if (!dirty && !worldDirty) return
+        const guard = (e: BeforeUnloadEvent) => {
+            e.preventDefault()
+            e.returnValue = ''
+        }
+        window.addEventListener('beforeunload', guard)
+        return () => window.removeEventListener('beforeunload', guard)
+    }, [dirty, worldDirty])
+
+    // ---------- 渲染 ----------
+    const percent = project ? Math.min(100, Math.round(((project.total_words || 0) / (project.target_words || 1)) * 100)) : 0
+    const totalWordCount = project?.total_words || chapters.reduce((n, c) => n + (c.word_count || 0), 0)
+    const pendingProposals = proposals.filter(p => p.status === 'pending')
+
+    const proposalCard = (p: Proposal) => <ProposalCard key={p.id} proposal={p} chapters={chapters} project={project}
+                                                      busy={busy} dirty={dirty}
+                                                      onApprove={approveProposal} onReject={rejectProposal}/>
+
+    const sidebarProps = {
+        projects, project, chapters, chapterId: chapter?.id, view, pendingProposals: pendingProposals.length,
+        onSelectProject: (id: string) => navigate(async () => {
+            await loadProject(id)
+            setView('studio')
+            setActiveEditor('outline')
+            setMobileNav(false)
+        }),
+        onNewProject: () => navigate(() => setModal('project')),
+        onView: (next: ViewKey) => {
+            setView(next)
+            setMobileNav(false)
+        },
+        onChooseChapter: chooseChapter,
+        onNewChapter: openChapterModal,
+        onRefresh: () => project && navigate(() => loadProject(project.id)),
+    }
+
+    return <TooltipProvider delayDuration={300}>
+        <div className="flex h-dvh overflow-hidden">
+            <aside className="hidden lg:block"><Sidebar {...sidebarProps}/></aside>
+            <main className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+                <Topbar view={view} health={health} project={project} chapter={chapter} offline={offline}
+                        dirty={dirty} busy={busy}
+                        onHelp={() => flash('建议流程：项目设定 → 章纲 → 正文 → 审稿 → 提取并审核记忆。快捷键：Ctrl+S 保存，Ctrl+Enter 采用预览。', 'info')}
+                        onOpenNav={() => setMobileNav(true)}
+                        onNewChapter={openChapterModal}
+                        onSave={() => void saveAndFlash()}/>
+                {offline && <OfflineBanner busy={busy === 'reconnect'} onReconnect={reconnect}/>}
+
+                {!project ? <div className="flex flex-1 flex-col items-center justify-center gap-5 px-6 text-center">
+                    <div className="flex size-16 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                        <BookOpen size={38}/>
+                    </div>
+                    <div>
+                        <h1 className="font-serif text-2xl">开始写第一章</h1>
+                        <p className="mt-2 text-sm text-muted-foreground">从一句故事设想开始，或打开示例，试写并确认一章。</p>
+                    </div>
+                    <div className="flex gap-3">
+                        <Button size="lg" onClick={() => setModal('project')}><Plus size={17}/>创建小说</Button>
+                        <Button size="lg" variant="outline" onClick={openDemo} disabled={!!busy || offline}>打开示例</Button>
+                    </div>
+                </div> : <>
+                    {view === 'studio' && (
+                        <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 py-6 xl:flex-row">
+                            <div className="flex min-w-0 flex-1 flex-col">
+                                <div className="mb-6 flex items-end justify-between gap-4">
+                                    <div>
+                                        <h1 className="font-serif text-xl">{project.title}</h1>
+                                        <p className="mt-1 text-sm text-muted-foreground">
+                                            {chapters.length} 章 · {formatNumber(totalWordCount)} 字 · 目标 {percent}%
+                                        </p>
+                                    </div>
+                                    <Button variant="outline" onClick={openChapterModal}><FilePlus2 size={16}/>新建章节</Button>
+                                </div>
+                                {chapter ? (
+                                    <ChapterDesk chapter={chapter} preview={preview} busy={busy} dirty={dirty}
+                                                 confirmed={confirmed} tab={activeEditor} onTab={setActiveEditor}
+                                                 onEdit={edits => setChapter({...chapter, ...edits})}
+                                                 onPreview={setPreview} onSave={saveAndFlash} onAdopt={adoptPreview}
+                                                 onStop={() => stream.current?.abort()} onOutline={openOutlineModal}
+                                                 onDraft={generateDraft} onReview={review} onExtract={extractMemory}
+                                                 proposals={pendingProposals.filter(p => p.chapter_id === chapter.id).map(proposalCard)}
+                                                 onNext={() => {
+                                                     const next = chapters.find(c => c.number > chapter.number)
+                                                     if (next) chooseChapter(next); else openChapterModal()
+                                                 }}/>
+                                ) : (
+                                    <div className="flex flex-1 flex-col items-center justify-center gap-4 rounded-lg border border-dashed border-line px-6 py-16 text-center">
+                                        <h3 className="font-serif text-lg">故事从第一章开始</h3>
+                                        <p className="text-sm text-muted-foreground">先写下第一个冲突，其他设定可以随时补充。</p>
+                                        <Button onClick={openChapterModal}><Plus size={16}/>新建第一章</Button>
+                                    </div>
+                                )}
+                            </div>
+                            <div className="w-full shrink-0 space-y-4 xl:w-72">
+                                {chapter && <ChapterInfoRail chapter={chapter} project={project} busy={busy}
+                                                            confirmed={confirmed}
+                                                            pendingCount={pendingProposals.filter(p => p.chapter_id === chapter.id).length}
+                                                            onOutline={openOutlineModal}
+                                                            onDraft={generateDraft} onReview={review}
+                                                            onExtract={extractMemory}/>}
+                                <SearchRail busy={busy} onSearch={onSearch}
+                                            onChoose={id => {
+                                                const found = chapters.find(c => c.id === id)
+                                                if (found && found.id !== chapter?.id) chooseChapter(found)
+                                            }}/>
+                            </div>
+                        </div>
+                    )}
+                    {view === 'world' && (
+                        <WorldView project={project} busy={busy} worldDirty={worldDirty}
+                                   onEdit={patch => setProject({...project, ...patch})}
+                                   onSave={saveProjectSettings}/>
+                    )}
+                    {view === 'characters' && (
+                        <CharactersView memory={memory} onEditCharacter={openCharacterEditor}
+                                        onEditEntity={openEntityEditor}
+                                        onGenerate={() => {
+                                            setGenInstruction('')
+                                            setModal('generate-character')
+                                        }}/>
+                    )}
+                    {view === 'memory' && (
+                        <MemoryView memory={memory}>
+                            {pendingProposals.map(proposalCard)}
+                        </MemoryView>
+                    )}
+                    {view === 'methodology' && <MethodologyLibrary projectId={project.id}/>}
+                </>}
+            </main>
+        </div>
+
+        {/* 移动端侧栏 */}
+        <Sheet open={mobileNav} onOpenChange={setMobileNav}>
+            <SheetContent side="left" className="w-72 p-0">
+                <SheetTitle className="sr-only">导航</SheetTitle>
+                <Sidebar {...sidebarProps}/>
+            </SheetContent>
+        </Sheet>
+
+        <DirtyNavDialog open={!!navigation} dirty={dirty || worldDirty} hasPreview={!!preview} busy={!!busy}
+                        onStay={() => setNavigation(null)}
+                        onDiscard={() => run('navigate', async () => {
+                            setChapter(original ?? null)
+                            setProject(originalProject)
+                            await navigation?.()
+                            setNavigation(null)
+                        })}
+                        onSaveAndLeave={() => run('navigate', async () => {
+                            await saveChapter()
+                            if (worldDirty && project) {
+                                const updated = await api.updateProject(project.id, {
+                                    title: project.title, genre: project.genre, platform: project.platform,
+                                    target_words: project.target_words, premise: project.premise,
+                                    world_bible: project.world_bible, style_guide: project.style_guide,
+                                    story_outline: project.story_outline,
+                                })
+                                setProject(updated)
+                                setOriginalProject(updated)
+                                setProjects(prev => prev.map(p => p.id === updated.id ? {...p, ...updated} : p))
+                            }
+                            await navigation?.()
+                            setNavigation(null)
+                        })}/>
+        <ConflictDialog conflict={conflict} onClose={() => setConflict(null)}/>
+
+        <ProjectModal open={modal === 'project'} form={projectForm} busy={busy}
+                     onForm={patch => setProjectForm({...projectForm, ...patch})}
+                     onCancel={() => setModal(null)} onSubmit={createProject}/>
+        <CharacterModal open={modal === 'character'} form={characterForm} busy={busy}
+                        onForm={patch => setCharacterForm({...characterForm, ...patch})}
+                        onCancel={() => setModal(null)} onSubmit={saveCharacter}/>
+        <EntityModal open={modal === 'entity'} form={entityForm} busy={busy}
+                     onForm={patch => setEntityForm({...entityForm, ...patch})}
+                     onCancel={() => setModal(null)} onSubmit={saveEntity}/>
+        <GenerateCharacterModal open={modal === 'generate-character'} instruction={genInstruction} busy={busy}
+                                onInstruction={setGenInstruction} onCancel={() => setModal(null)}
+                                onSubmit={generateCharacter}/>
+        <ReviewModal open={modal === 'review'} reviewText={reviewText} onCancel={() => setModal(null)}/>
+        <InputModal state={inputModal} busy={busy} onValue={value => setInputModal(current => current && {...current, value})}
+                    onCancel={() => setInputModal(null)} onSubmit={submitInputModal}/>
+        <Toaster position="bottom-right" richColors/>
+    </TooltipProvider>
+}
+
+export default App

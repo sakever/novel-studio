@@ -1,0 +1,22 @@
+{
+  "id": "item_0001",
+  "entity_type": "item|location|faction|skill|creature|resource",
+  "name": "正式名称",
+  "aliases": [],
+  "profile": {
+    "origin": "来历",
+    "appearance": "外观",
+    "function": "作用",
+    "rules": "能力与规则",
+    "limitations": "限制与代价",
+    "rarity": "稀有度或社会价值"
+  },
+  "current_state": {
+    "owner_id": "character_0001",
+    "location_id": "location_0001",
+    "condition": "完好",
+    "availability": "active"
+  },
+  "state_history": [],
+  "canon_status": "approved"
+}

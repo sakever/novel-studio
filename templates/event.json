@@ -1,0 +1,15 @@
+{
+  "id": "event_0001",
+  "chapter_id": "chapter_0001",
+  "chapter_number": 1,
+  "story_time": "故事内时间",
+  "event_type": "character_death|item_acquired|item_transferred|level_up|relationship_change|revelation|story_event",
+  "participants": ["character_0001"],
+  "subject_id": "character_0001",
+  "description": "明确发生了什么",
+  "before": {},
+  "after": {},
+  "knowledge_scope": ["character_0001"],
+  "evidence": "章节正文中的依据",
+  "canon_status": "confirmed"
+}

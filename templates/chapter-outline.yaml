@@ -1,0 +1,20 @@
+chapter:
+  number: 1
+  title: 章节标题
+  purpose: 本章对主线/卷线的作用
+  goal: 主角本章要达成什么
+  scenes:
+    - location: 场景地点
+      characters: []
+      scene_goal: 场景目标
+      obstacle: 阻碍
+      actions: []
+      outcome: 结果
+  conflict: 核心冲突
+  turn: 转折与信息增量
+  emotional_beats: [期待, 压迫, 释放]
+  character_motivations: []
+  hook: 结尾钩子
+  next_chapter_bridge: 下一章承接点
+  continuity_risks: []
+  expected_entities: []

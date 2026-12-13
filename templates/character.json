@@ -1,0 +1,38 @@
+{
+  "id": "character_0001",
+  "name": "正式姓名",
+  "aliases": [],
+  "role": "protagonist|antagonist|supporting|minor",
+  "profile": {
+    "appearance": "外形特征",
+    "personality": "性格与行为习惯",
+    "background": "经历与来历",
+    "goal": "当前目标",
+    "long_term_goal": "长期目标",
+    "fear": "恐惧或弱点",
+    "secret": "秘密",
+    "voice": "语言习惯"
+  },
+  "current_state": {
+    "life_status": "alive",
+    "location_id": "location_0001",
+    "power_level": "",
+    "health": "",
+    "relationships": {},
+    "inventory": [],
+    "known_facts": [],
+    "current_goal": ""
+  },
+  "state_history": [
+    {
+      "chapter": 1,
+      "field": "power_level",
+      "before": "",
+      "after": "",
+      "event_id": "event_0001",
+      "evidence": "正文依据"
+    }
+  ],
+  "canon_status": "approved",
+  "updated_at": "ISO-8601"
+}

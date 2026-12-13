@@ -1,0 +1,39 @@
+project:
+  id: novel_xxxxx
+  title: 小说名称
+  genre: 玄幻修仙
+  platform: 番茄小说
+  target_words: 2000000
+  premise: 一句话核心卖点
+  status: planning
+  canon_policy: 作者批准后才进入正式设定
+
+creative_contract:
+  core_promise: 读者持续阅读的核心期待
+  protagonist_goal: 主角长期目标
+  central_conflict: 故事核心矛盾
+  differentiator: 与同题材作品的差异点
+  target_reader: 目标读者
+  tone: 热血 / 轻松 / 悬疑 / 压抑等
+
+structure:
+  story_outline: 全书总纲
+  volume_outlines: []
+  current_arc: 当前故事阶段
+
+world:
+  rules: []
+  economy: []
+  geography: []
+  factions: []
+  history: []
+  unresolved_questions: []
+
+style:
+  pov: 第三人称有限视角
+  narrative_distance: 中近距离
+  sentence_rhythm: 长短句结合
+  dialogue_density: medium
+  description_density: medium
+  humor: 按人物自然出现
+  prohibitions: [避免重复解释, 避免机械总结, 避免注水]

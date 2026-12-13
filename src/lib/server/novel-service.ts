@@ -1,0 +1,831 @@
+import {createHash, randomUUID} from 'node:crypto'
+import {existsSync, readFileSync, mkdirSync, writeFileSync, readdirSync, unlinkSync} from 'node:fs'
+import path from 'node:path'
+import {DATA_DIR, PROJECTS_DIR, all, one, run, transaction, type SqlRow} from './db'
+
+const ROOT = process.cwd()
+const now = () => new Date().toISOString()
+const makeId = (prefix: string) => `${prefix}_${randomUUID().replaceAll('-', '').slice(0, 12)}`
+const json = (value: unknown) => JSON.stringify(value ?? null)
+const fromJson = <T,>(value: string | null | undefined, fallback: T): T => {
+  try { return value ? JSON.parse(value) as T : fallback } catch { return fallback }
+}
+const wordCount = (text: string) => (text || '').replace(/\s+/g, '').length
+const isDemoBody = '雾潮封港的前夜，林舟在旧灯塔找到了铜钥匙。守塔人告诉他，钥匙能打开档案室。铜面上刻着一只闭眼的海鸟，和失踪船长留下的徽记一模一样。'
+
+export class ApiFault extends Error {
+  constructor(message: string, public status = 400) { super(message) }
+}
+function fail(message: string, status = 400): never { throw new ApiFault(message, status) }
+const requireString = (value: unknown, fallback = '') => typeof value === 'string' ? value : fallback
+const projectById = (projectId: string): SqlRow => {
+  const row = one('SELECT * FROM projects WHERE id=?', projectId)
+  if (!row) fail('小说项目不存在', 404)
+  return {...row, is_demo: Boolean(row.is_demo)}
+}
+const chapterById = (projectId: string, chapterId: string): SqlRow => {
+  const row = one('SELECT * FROM chapters WHERE id=? AND project_id=?', chapterId, projectId)
+  if (!row) fail('章节不存在', 404)
+  return row
+}
+const updateFts = (chapter: SqlRow) => {
+  run('DELETE FROM chapter_fts WHERE chapter_id=?', chapter.id)
+  run('INSERT INTO chapter_fts(chapter_id,project_id,title,outline,body,summary) VALUES(?,?,?,?,?,?)',
+    chapter.id, chapter.project_id, chapter.title, chapter.outline, chapter.body, chapter.summary)
+}
+
+function safeProjectDir(projectId: string) {
+  const directory = path.resolve(PROJECTS_DIR, projectId)
+  if (!directory.startsWith(path.resolve(PROJECTS_DIR) + path.sep)) fail('无效项目路径', 400)
+  return directory
+}
+function saveProjectFiles(project: SqlRow) {
+  const root = safeProjectDir(project.id)
+  mkdirSync(path.join(root, 'chapters'), {recursive: true})
+  mkdirSync(path.join(root, 'memory', 'summaries'), {recursive: true})
+  mkdirSync(path.join(root, 'memory', 'proposals'), {recursive: true})
+  writeFileSync(path.join(root, 'project.json'), JSON.stringify(project, null, 2), 'utf8')
+  writeFileSync(path.join(root, 'world.md'), project.world_bible || '', 'utf8')
+  writeFileSync(path.join(root, 'style.md'), project.style_guide || '', 'utf8')
+  writeFileSync(path.join(root, 'outline.md'), project.story_outline || '', 'utf8')
+}
+function slugify(value: string) {
+  return value.trim().replace(/[^\w\-\u4e00-\u9fff]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 36).toLowerCase() || 'chapter'
+}
+function saveChapterFile(projectId: string, chapter: SqlRow) {
+  const root = path.join(safeProjectDir(projectId), 'chapters')
+  mkdirSync(root, {recursive: true})
+  const prefix = String(chapter.number).padStart(4, '0')
+  const target = path.join(root, `${prefix}-${slugify(chapter.title || 'chapter')}.md`)
+  const content = `# 第 ${chapter.number} 章 ${chapter.title || ''}\n\n<!-- status: ${chapter.status || 'planning'} -->\n\n## 章节纲要\n\n${chapter.outline || ''}\n\n## 正文\n\n${chapter.body || ''}\n`
+  writeFileSync(target, content, 'utf8')
+  for (const file of readdirSync(root)) {
+    if (file.startsWith(`${prefix}-`) && file.endsWith('.md') && path.join(root, file) !== target) {
+      try { unlinkSync(path.join(root, file)) } catch { /* best-effort stale export cleanup */ }
+    }
+  }
+  return target
+}
+
+// ---------- Built-in methodology knowledge base ----------
+function readMethodologyIndex(): SqlRow[] {
+  const indexPath = path.join(ROOT, 'knowledge', 'index.json')
+  if (!existsSync(indexPath)) return []
+  try {
+    const entries = JSON.parse(readFileSync(indexPath, 'utf8')) as SqlRow[]
+    return entries.map(entry => {
+      const candidate = path.resolve(ROOT, 'knowledge', String(entry.file || ''))
+      const base = path.resolve(ROOT, 'knowledge') + path.sep
+      const content = candidate.startsWith(base) && existsSync(candidate) ? readFileSync(candidate, 'utf8') : ''
+      return {...entry, genres: entry.genres || [], content}
+    })
+  } catch { return [] }
+}
+function defaultEnabled(entry: SqlRow, genre: string) {
+  const tags = entry.genres || []
+  return tags.includes('*') || tags.some((tag: string) => genre.toLowerCase().includes(String(tag).toLowerCase()))
+}
+function methodologiesForProject(projectId: string, genre: string): SqlRow[] {
+  const overrides = new Map(all('SELECT method_id,title,content,enabled_override FROM project_methodology_overrides WHERE project_id=?', projectId)
+    .map(row => [row.method_id, row]))
+  return readMethodologyIndex().map(entry => {
+    const editable = entry.status !== 'research-required'
+    const override = editable ? overrides.get(entry.id) : undefined
+    const enabledDefault = editable && defaultEnabled(entry, genre)
+    return {
+      ...entry,
+      title: override?.title ?? entry.title,
+      content: override?.content ?? entry.content,
+      editable,
+      default_enabled: enabledDefault,
+      enabled: override?.enabled_override == null ? enabledDefault : Boolean(override.enabled_override),
+      enabled_override: override?.enabled_override == null ? null : Boolean(override.enabled_override),
+      overridden: Boolean(override && (override.title != null || override.content != null || override.enabled_override != null)),
+    }
+  })
+}
+function methodologyContext(projectId: string, genre: string, limit = 6500) {
+  const chunks = methodologiesForProject(projectId, genre)
+    .filter(item => item.status !== 'research-required' && item.enabled && String(item.content).trim())
+    .map(item => `### ${item.title}\n${String(item.content).trim()}`)
+  if (!chunks.length || limit <= 0) return ''
+  const budget = limit - 2 * (chunks.length - 1)
+  if (budget < chunks.length) return chunks.join('\n\n').slice(0, limit)
+  const sizes = chunks.map(chunk => Math.min(Math.floor(budget / chunks.length), chunk.length))
+  let surplus = budget - sizes.reduce((sum, size) => sum + size, 0)
+  for (let i = 0; i < chunks.length; i++) {
+    const extra = Math.min(surplus, chunks[i].length - sizes[i])
+    sizes[i] += extra
+    surplus -= extra
+  }
+  return chunks.map((chunk, index) => chunk.slice(0, sizes[index])).join('\n\n')
+}
+
+// ---------- LLM adapter: all secrets remain server-side ----------
+const LLM_BASE_URL = (process.env.LLM_BASE_URL || '').trim().replace(/\/$/, '')
+const LLM_API_KEY = (process.env.LLM_API_KEY || '').trim()
+const LLM_MODEL = (process.env.LLM_MODEL || '').trim()
+const LLM_TEMPERATURE = Number(process.env.LLM_TEMPERATURE || 0.85)
+const LLM_MAX_OUTPUT_TOKENS = Number(process.env.LLM_MAX_OUTPUT_TOKENS || 24000)
+const LLM_TIMEOUT_SECONDS = Number(process.env.LLM_TIMEOUT_SECONDS || 180)
+const LLM_MAX_RETRIES = Math.max(0, Number(process.env.LLM_MAX_RETRIES || 1))
+const LLM_ENABLED = Boolean(LLM_API_KEY && LLM_BASE_URL && LLM_MODEL)
+const llmEndpoint = () => LLM_BASE_URL.endsWith('/chat/completions') ? LLM_BASE_URL : `${LLM_BASE_URL}/chat/completions`
+
+async function llmRequest(system: string, prompt: string, options: {temperature?: number; maxTokens?: number; stream?: boolean; signal?: AbortSignal} = {}) {
+  if (!LLM_ENABLED) {
+    const missing = [!LLM_BASE_URL && 'LLM_BASE_URL', !LLM_API_KEY && 'LLM_API_KEY', !LLM_MODEL && 'LLM_MODEL'].filter(Boolean)
+    fail(`模型接口尚未配置完整，缺少：${missing.join('、')}`, 502)
+  }
+  let lastError = '未知错误'
+  for (let attempt = 0; attempt <= LLM_MAX_RETRIES; attempt++) {
+    try {
+      const response = await fetch(llmEndpoint(), {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${LLM_API_KEY}`, 'Content-Type': 'application/json', Accept: options.stream ? 'text/event-stream' : 'application/json'},
+        body: JSON.stringify({
+          model: LLM_MODEL,
+          messages: [{role: 'system', content: system}, {role: 'user', content: prompt}],
+          temperature: options.temperature ?? LLM_TEMPERATURE,
+          max_tokens: options.maxTokens ?? LLM_MAX_OUTPUT_TOKENS,
+          ...(options.stream ? {stream: true} : {}),
+        }),
+        signal: options.signal ? AbortSignal.any([AbortSignal.timeout(Math.max(5, LLM_TIMEOUT_SECONDS) * 1000), options.signal]) : AbortSignal.timeout(Math.max(5, LLM_TIMEOUT_SECONDS) * 1000),
+        cache: 'no-store',
+      })
+      if (response.ok) return response
+      let detail = ''
+      try {
+        const payload = await response.json() as any
+        const err = payload?.error ?? payload
+        detail = typeof err === 'object' ? String(err.message || err.detail || JSON.stringify(err)) : String(err)
+      } catch { detail = (await response.text()).slice(0, 1200) }
+      detail = detail.replaceAll(LLM_API_KEY, '[REDACTED_API_KEY]').slice(0, 1200)
+      lastError = `HTTP ${response.status}: ${detail}`
+      if (![408, 409, 425, 429, 500, 502, 503, 504].includes(response.status)) break
+    } catch (error) {
+      lastError = error instanceof Error && error.name === 'TimeoutError'
+        ? `请求超时（${LLM_TIMEOUT_SECONDS}s）`
+        : `网络请求失败：${error instanceof Error ? error.message : String(error)}`
+      // 用户停止生成时不要触发重试。
+      if (options.signal?.aborted) break
+    }
+    if (attempt < LLM_MAX_RETRIES) await new Promise(resolve => setTimeout(resolve, Math.min(1500 * (attempt + 1), 4000)))
+  }
+  fail(`模型请求失败。请检查中转站地址、模型名称、Key 权限和配额。详情：${lastError}`, 502)
+}
+async function llmGenerate(system: string, prompt: string, options: {temperature?: number; maxTokens?: number} = {}) {
+  const response = await llmRequest(system, prompt, options)
+  const payload = await response.json() as any
+  const content = payload?.choices?.[0]?.message?.content
+  const text = typeof content === 'string'
+    ? content.trim()
+    : Array.isArray(content) ? content.filter((item: any) => ['text', 'output_text'].includes(item?.type)).map((item: any) => String(item.text || '')).join('\n').trim() : ''
+  if (!text) fail(`模型未返回文本内容。${payload?.choices?.[0]?.message?.refusal || '请检查模型响应或安全策略。'}`, 502)
+  return text
+}
+function parseModelJson<T>(raw: string, label: string): T {
+  const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
+  const start = cleaned.indexOf('{')
+  const end = cleaned.lastIndexOf('}')
+  if (start < 0 || end <= start) fail(`模型返回的${label} JSON 无法解析，请重试。`, 502)
+  try { return JSON.parse(cleaned.slice(start, end + 1)) as T }
+  catch (error) { fail(`模型返回的${label} JSON 格式不正确：${error instanceof Error ? error.message : String(error)}`, 502) }
+}
+
+// ---------- Dynamic approved context ----------
+function stateBefore(row: SqlRow, kind: 'character' | 'entity', chapterNumber: number): [string, Record<string, string>] {
+  const historyTable = kind === 'character' ? 'character_state_history' : 'entity_state_history'
+  const foreignKey = kind === 'character' ? 'character_id' : 'entity_id'
+  if (row.updated_chapter == null || row.updated_chapter < chapterNumber) {
+    return [row.status, fromJson(row.current_state_json, {})]
+  }
+  const history = all(`SELECT field,after_value FROM ${historyTable} WHERE ${foreignKey}=? AND chapter_number<? ORDER BY chapter_number,rowid`, row.id, chapterNumber)
+  const state: Record<string, string> = {}
+  for (const change of history) if (change.after_value) state[change.field] = change.after_value
+  if (kind === 'character') {
+    const statusHistory = all(`SELECT after_value FROM character_state_history WHERE character_id=? AND chapter_number<? AND field IN ('life_status','status') ORDER BY chapter_number DESC,rowid DESC`, row.id, chapterNumber)
+    for (const change of statusHistory) {
+      const value = String(change.after_value).toLowerCase()
+      if (['alive', '存活', '活着'].includes(value)) return ['alive', state]
+      if (['dead', 'deceased'].includes(value) || value.includes('死亡')) return ['dead', state]
+    }
+  }
+  return ['未确认', state]
+}
+function searchChapterRows(projectId: string, query: string, beforeNumber?: number, limit = 5) {
+  const terms = [...query.matchAll(/[A-Za-z0-9_]+|[\u4e00-\u9fff]+/g)].map(match => match[0]).filter(term => term.length > 1).slice(0, 10)
+  if (!terms.length) return []
+  const ftsTerms: string[] = []
+  for (const term of terms) {
+    if (/^[\u4e00-\u9fff]+$/.test(term) && term.length > 3) {
+      for (let i = 0; i < term.length - 2; i++) ftsTerms.push(term.slice(i, i + 3))
+    } else if (term.length >= 3) ftsTerms.push(term)
+  }
+  const clauses: string[] = []
+  const params: any[] = [projectId]
+  if (beforeNumber !== undefined) params.push(beforeNumber)
+  if (ftsTerms.length) {
+    const ftsQuery = [...new Set(ftsTerms)].slice(0, 15).map(t => `"${t.replaceAll('"', '')}"`).join(' OR ')
+    clauses.push(`id IN (SELECT chapter_id FROM chapter_fts WHERE chapter_fts MATCH ? AND project_id=?)`)
+    params.push(ftsQuery, projectId)
+  }
+  for (const term of terms) {
+    const like = `%${term}%`
+    clauses.push('(title LIKE ? OR outline LIKE ? OR body LIKE ? OR summary LIKE ?)')
+    params.push(like, like, like, like)
+  }
+  if (!clauses.length) return []
+  const numberFilter = beforeNumber === undefined ? '' : ' AND number<?'
+  const finalParams = [...params, limit]
+  // Use LIKE-only fallback when the local SQLite build lacks the trigram tokenizer.
+  try {
+    return all(`SELECT id,number,title,summary,status,word_count FROM chapters WHERE project_id=?${numberFilter} AND (${clauses.join(' OR ')}) ORDER BY number DESC LIMIT ?`, ...finalParams)
+  } catch {
+    const likeClauses = terms.map(() => '(title LIKE ? OR outline LIKE ? OR body LIKE ? OR summary LIKE ?)')
+    const likeParams = terms.flatMap(term => Array(4).fill(`%${term}%`))
+    const base = beforeNumber === undefined ? [projectId] : [projectId, beforeNumber]
+    return all(`SELECT id,number,title,summary,status,word_count FROM chapters WHERE project_id=?${numberFilter} AND (${likeClauses.join(' OR ')}) ORDER BY number DESC LIMIT ?`, ...base, ...likeParams, limit)
+  }
+}
+function buildContext(projectId: string, currentChapterId: string | null, query = '') {
+  const project = projectById(projectId)
+  const current = currentChapterId ? one('SELECT * FROM chapters WHERE id=? AND project_id=?', currentChapterId, projectId) : undefined
+  const before = current?.number ?? 1e9
+  const summaries = all('SELECT number,title,summary FROM chapters WHERE project_id=? AND number<? AND summary<>\'\' ORDER BY number DESC LIMIT 10', projectId, before).reverse()
+  const recent = all('SELECT number,title,body FROM chapters WHERE project_id=? AND number<? AND body<>\'\' ORDER BY number DESC LIMIT 2', projectId, before).reverse()
+  const characters = all(`SELECT id,name,role,profile,current_state_json,status,updated_chapter FROM characters WHERE project_id=? AND (updated_chapter IS NULL OR updated_chapter<? OR EXISTS (SELECT 1 FROM character_state_history h WHERE h.character_id=characters.id AND h.chapter_number<?)) ORDER BY updated_at DESC LIMIT 30`, projectId, before, before)
+  const entities = all(`SELECT id,entity_type,name,profile,current_state_json,status,updated_chapter FROM entities WHERE project_id=? AND (updated_chapter IS NULL OR updated_chapter<? OR EXISTS (SELECT 1 FROM entity_state_history h WHERE h.entity_id=entities.id AND h.chapter_number<?)) ORDER BY updated_at DESC LIMIT 30`, projectId, before, before)
+  const foreshadows = all(`SELECT label,description,introduced_chapter,planned_payoff,status FROM foreshadowings WHERE project_id=? AND introduced_chapter<? AND COALESCE(updated_chapter,introduced_chapter)<? AND status NOT IN ('paid_off','abandoned') ORDER BY introduced_chapter LIMIT 40`, projectId, before, before)
+  const events = all(`SELECT chapter_number,event_type,subject_id,description,story_time FROM events WHERE project_id=? AND canon_status='confirmed' AND chapter_number<? ORDER BY chapter_number DESC LIMIT 35`, projectId, before)
+  const knowledge = all(`SELECT chapter_number,character_name,fact,source,certainty FROM knowledge_changes WHERE project_id=? AND canon_status='confirmed' AND chapter_number<? ORDER BY chapter_number DESC LIMIT 60`, projectId, before)
+  const retrieved = searchChapterRows(projectId, query, before, 5)
+  const section = (title: string, content: string) => `\n## ${title}\n${content.trim() || '（暂未填写）'}\n`
+  const out = [
+    `# 小说项目：${project.title}`,
+    `题材：${project.genre} | 平台：${project.platform} | 目标字数：${project.target_words}`,
+    section('故事简介', project.premise),
+    section('已批准世界观', String(project.world_bible || '').slice(0, 14000)),
+    section('文风要求', String(project.style_guide || '').slice(0, 6000)),
+    section('创作方法论参考（通用 + 当前题材）', methodologyContext(projectId, project.genre)),
+    section('当前全书/卷纲', String(project.story_outline || '').slice(0, 7000)),
+    section('人物档案（当前章前状态）', characters.map(row => {
+      const [status, state] = stateBefore(row, 'character', before)
+      return `- ${row.name}（${row.role}，状态=${status}）：${row.profile}；状态数据=${JSON.stringify(state)}`
+    }).join('\n')),
+    section('重要实体（物品/地点/势力等）', entities.map(row => {
+      const [status, state] = stateBefore(row, 'entity', before)
+      return `- [${row.entity_type}] ${row.name}（${status}）：${row.profile}；状态=${JSON.stringify(state)}`
+    }).join('\n')),
+    section('最近十章摘要（按时间顺序）', summaries.map(row => `- 第 ${row.number} 章《${row.title}》：${row.summary}`).join('\n')),
+    section('最近两章正文片段（衔接语感）', recent.map(row => `### 第 ${row.number} 章《${row.title}》\n${String(row.body || '').slice(-3500)}`).join('\n\n')),
+    section('尚未回收的伏笔', foreshadows.map(row => `- ${row.label}（第 ${row.introduced_chapter} 章引入，状态=${row.status}）：${row.description}；计划：${row.planned_payoff}`).join('\n')),
+    section('近期已确认事件', events.reverse().map(row => `- 第 ${row.chapter_number} 章 [${row.event_type}] ${row.subject_id}：${row.description}（故事时间：${row.story_time || '未注明'}）`).join('\n')),
+    section('人物知识边界（谁知道什么）', knowledge.reverse().map(row => `- ${row.character_name} 在第 ${row.chapter_number} 章得知：${row.fact}；来源：${row.source || '未注明'}；确定性：${row.certainty}`).join('\n')),
+  ]
+  if (retrieved.length) out.push(section('关键词检索到的历史剧情（可能相关，请注意章节编号）', retrieved.map(row => `- 第 ${row.number} 章《${row.title}》：${row.summary || ''}`).join('\n')))
+  if (current) out.push(section('当前章节已有章纲', current.outline))
+  return out.join('\n')
+}
+
+// ---------- Prompt contracts (kept in sync with the original FastAPI implementation) ----------
+const SYSTEM_AUTHOR = `你是一位专业的中文长篇网络小说作者，与人类作者协作。你的职责是把作者的剧情意图写成有画面感、有人物行动、有情绪推进的小说正文。\n必须遵守：\n1. 以用户章纲和已批准设定为最高事实依据；不得擅自改写人物生死、能力边界、物品归属、时间线和人物已知信息。\n2. 不要把章纲扩写成流水账。场景必须有目标、阻碍、行动、反馈；对话要体现人物差异和关系张力。\n3. 情绪应通过行为、细节、选择和对话呈现，避免连续解释情绪或堆砌形容词。\n4. 不为凑字数重复信息，不使用机械的“首先/其次/最后”叙述，不用旁白替读者解释显而易见的内容。\n5. 结尾应推动下一章，可以是新问题、局势变化、选择、危机或信息揭示；不要为了钩子强行制造无逻辑反转。\n6. 如果上下文与章纲冲突，优先标注冲突并按已批准设定写作，不要自行发明补丁。\n7. 只输出小说正文，不要输出写作过程、标题说明或自我评价。`
+const SYSTEM_PLANNER = '你是中文长篇网文的剧情主编。围绕全书主线、人物动机和已有伏笔设计简短、可执行的章纲。每个节拍要有明确的因果。不要擅自推翻已批准事实。只输出符合要求的 JSON 对象。'
+const SYSTEM_EDITOR = '你是严格但尊重作者意图的中文网文责任编辑。请检查正文：剧情逻辑、人物动机、视角稳定、时间和空间衔接、设定冲突、情绪曲线、节奏、重复表达、对白区分度、章节钩子。区分确定错误、潜在风险和纯审美建议。不要把个人偏好说成客观错误。输出问题清单、优先级、定位依据和可执行修改建议；不要直接改写整章。'
+const SYSTEM_MEMORY = '你是小说记忆管理员。你只负责从已完成章节中提取可追溯事实，不负责创造新剧情。摘要要压缩但保留因果、人物选择、重要信息和伏笔。事件必须是正文明确发生的事情；推测、计划、梦境、假设不能当作现实事实。状态变化只记录有明确依据的 before/after；无法确定时写入 notes，不要猜。角色死亡等重大事实必须给出正文证据描述。输出符合提供的 JSON Schema。'
+const SYSTEM_CHARACTER = '你是中文长篇小说的配角设计师。请根据世界观、故事简介和作者要求，设计一个能推动主线剧情的配角。必须遵守：新配角不得与已有人物重名，也不得职能高度重复；档案必须与世界观力量体系、社会结构一致；current_state 使用中文键名；只输出 JSON。'
+const outlinePrompt = (context: string, chapter: SqlRow, instruction: string) => `请为第 ${chapter.number} 章设计短章纲。\n章节暂定标题：${chapter.title}\n作者补充意图：${instruction || '无'}\n\n【动态上下文】\n${context}\n\n只输出一个 JSON 对象：\n{"goal":"一句话说清本章目标","beats":["关键行动与结果","阻力与选择","转折或信息增量"],"ending":"一句话写明本章收束或留给下一章的钩子"}\n写 3–5 个有因果关系的情节节拍。每个字段或节拍尽量少于 60 字，不能超过 120 字，不要写成正文。`
+const draftPrompt = (context: string, chapter: SqlRow, instruction: string, targetWords: number) => `请创作第 ${chapter.number} 章正文。\n章节标题：${chapter.title}\n目标篇幅：约 ${targetWords} 个中文字符（允许为质量服务而合理浮动，不要注水）。\n额外要求：${instruction || '无'}\n\n【本章章纲】\n${chapter.outline}\n\n【已批准的小说上下文】\n${context}\n\n写作时先在内部检查人物动机、空间位置、人物所知和物品归属，然后直接输出正文。禁止擅自把待定设定写成既定事实。`
+const reviewPrompt = (context: string, chapter: SqlRow) => `请审查第 ${chapter.number} 章《${chapter.title}》。\n\n【已批准上下文】\n${context}\n\n【章纲】\n${chapter.outline}\n\n【正文】\n${chapter.body}\n\n请按“阻断级错误 / 高优先级问题 / 中优先级建议 / 文学表达建议”分层输出。每项尽量引用短句或描述具体段落位置，并说明为什么是问题、建议如何处理。尤其检查死人复活、物品凭空出现、人物越权知情、移动/时间不可能、力量体系矛盾。对于需要语义判断的情况标注“需作者确认”。`
+const memoryPrompt = (context: string, chapter: SqlRow) => `从下面正文中提取正式记忆提案。章节：第 ${chapter.number} 章《${chapter.title}》。\n\n【历史上下文，仅用于判断前后变化】\n${context}\n\n【本章正文】\n${chapter.body}\n\n规则：summary 用 150–300 字概括本章因果和关键信息；events 只抽取正文明确发生的事件，subject_name 尽量使用已有正式名称；character_changes 和 entity_changes 只记录正文中明确发生的变化；knowledge_changes 必须写清楚“哪个人物知道了什么、从哪里得知”，不要把读者知道的信息误写成所有角色都知道；foreshadowings 记录确实新埋设、强化或回收的伏笔。对不确定内容写入 uncertainties。绝不能把章纲中计划但正文没有发生的事写入提案。\n\n输出必须是一个 JSON 对象，所有键名与字段名必须与下面契约完全一致：\n{"summary":"150–300 字本章摘要","story_time":"本章故事内时间","locations":["地点名"],"events":[{"event_type":"story_event","subject_name":"涉及的人物或实体名","description":"正文明确发生的事件","story_time":"","evidence":"正文依据"}],"character_changes":[{"name":"人物名","change_type":"变化类型","before":"变化前的值","after":"变化后的值","evidence":"正文依据"}],"entity_changes":[{"entity_type":"item/location/faction/skill","name":"实体名","change_type":"变化类型","before":"","after":"","evidence":""}],"foreshadowings":[{"label":"伏笔短标签","description":"伏笔内容与回收预期","change":"introduced/strengthened/paid_off","evidence":""}],"knowledge_changes":[{"character_name":"得知信息的人物","fact":"得知的具体事实","source":"信息来源","certainty":"confirmed"}],"emotional_beats":["情绪节拍描述"],"uncertainties":["不确定事项"]}\n数组可以为空，但以上键必须齐全，所有取值均为字符串，不要输出 null。只输出 JSON。`
+
+function checkConsistency(projectId: string, chapter: SqlRow) {
+  const warnings: SqlRow[] = []
+  const deaths = all(`SELECT subject_id,description,chapter_number FROM events WHERE project_id=? AND canon_status='confirmed' AND event_type IN ('character_death','death') AND chapter_number<?`, projectId, chapter.number)
+  const people = all('SELECT id,name,aliases_json,status FROM characters WHERE project_id=?', projectId)
+  for (const death of deaths) {
+    const person = people.find(item => item.id === death.subject_id || item.name === death.subject_id)
+    if (!person) continue
+    const names = [person.name, ...fromJson<string[]>(person.aliases_json, [])]
+    if (names.some(name => name && String(chapter.body).includes(name))) {
+      warnings.push({level: 'high', type: 'possible_dead_character_appearance', message: `正文再次出现已确认死亡人物「${person.name}」（第 ${death.chapter_number} 章死亡）。请判断是否为回忆、幻象、化名或有明确复活机制。`, evidence: death.description, requires_human_review: true})
+    }
+  }
+  if (!String(chapter.body || '').trim()) warnings.push({level: 'info', type: 'empty_body', message: '当前章节正文为空。', requires_human_review: false})
+  const count = wordCount(chapter.body || '')
+  if (count > 12000) warnings.push({level: 'info', type: 'long_chapter', message: `本章约 ${count} 字，建议检查是否存在场景重复或节奏拖沓。`, requires_human_review: true})
+  return warnings
+}
+
+const toProjectResponse = (projectId: string) => {
+  const project = projectById(projectId)
+  const metrics = one('SELECT COUNT(*) AS chapter_count,COALESCE(SUM(word_count),0) AS total_words FROM chapters WHERE project_id=?', projectId)
+  return {...project, chapter_count: metrics?.chapter_count || 0, total_words: metrics?.total_words || 0}
+}
+
+const DEMO_BODY = isDemoBody
+function demoDraft(chapter: SqlRow) {
+  return `【演示正文草稿｜第 ${chapter.number} 章】\n\n${chapter.title}\n\n眼前的局面并没有因为沉默而变得简单。主角先确认了周围的动静，又把此前得到的信息在心里重新梳理了一遍。眼下最重要的不是急着行动，而是弄清楚对方究竟想要什么。\n\n风从廊下穿过，带来一阵细微的声响。那声音很轻，却让他停住了脚步。有人来过，而且刻意留下了痕迹。\n\n他没有立刻拆穿，只把那件东西收好，转而提出一个看似无关的问题。对面的人回答得太快，反倒暴露了破绽。\n\n这一次，他终于确定，眼前的阻碍并非偶然。有人正在把他引向另一个方向，而真正的线索，恐怕还藏在更早之前。\n\n他抬起眼，做出了决定。无论对方下一步如何出招，他都不能再被动等待。\n\n> 演示模式：以上是用于体验编辑、保存和审稿流程的占位正文。`
+}
+
+async function streamModelText(system: string, prompt: string, maxTokens: number, signal?: AbortSignal): Promise<AsyncGenerator<string>> {
+  const response = await llmRequest(system, prompt, {temperature: 0.9, maxTokens, stream: true, signal})
+  if (!response.body || !response.headers.get('content-type')?.toLowerCase().includes('text/event-stream')) {
+    fail('模型接口没有返回 SSE，请确认中转站支持流式响应。', 502)
+  }
+  async function* read() {
+    const reader = response.body!.getReader()
+    const decoder = new TextDecoder()
+    let pending = ''
+    let finished = false
+    let received = false
+    try {
+      while (true) {
+        const {value, done} = await reader.read()
+        if (done) break
+        pending += decoder.decode(value, {stream: true})
+        let boundary = pending.indexOf('\n\n')
+        while (boundary >= 0) {
+          const block = pending.slice(0, boundary)
+          pending = pending.slice(boundary + 2)
+          const data = block.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n')
+          if (data === '[DONE]') { finished = true; break }
+          if (data) {
+            let payload: any
+            try { payload = JSON.parse(data) } catch { fail('模型返回了无效的 SSE 数据。', 502) }
+            if (payload.error) fail('模型接口在生成过程中返回错误，请重试。', 502)
+            const choice = payload.choices?.[0]
+            const delta = choice?.delta?.content
+            if (typeof delta === 'string' && delta) { received = true; yield delta }
+            if (choice?.finish_reason === 'stop') finished = true
+            else if (choice?.finish_reason) fail('模型提前停止了正文生成，请重试或缩短目标字数。', 502)
+          }
+          boundary = pending.indexOf('\n\n')
+        }
+        if (finished) break
+      }
+    } finally { await reader.cancel().catch(() => undefined) }
+    if (!finished) fail('模型流式响应意外中断，请重试。', 502)
+    if (!received) fail('模型未返回正文内容。', 502)
+  }
+  return read()
+}
+
+function bodyFingerprint(body: string) { return createHash('sha256').update(body, 'utf8').digest('hex') }
+function canUpdateCurrentState(updatedChapter: number | null, chapterNumber: number) { return updatedChapter == null || updatedChapter <= chapterNumber }
+function serializedStateValue(value: unknown) { return value == null ? '' : JSON.stringify(value) }
+
+// ---------- Request dispatcher ----------
+export async function dispatchApi(method: string, segments: string[], body: any = {}): Promise<any> {
+  const route = segments.join('/')
+  const verb = method.toUpperCase()
+
+  if (route === 'health' && verb === 'GET') {
+    return {status: 'ok', app: 'Novel Studio', version: '0.3.0', llm_configured: LLM_ENABLED,
+      llm_model: LLM_MODEL || '未配置模型', llm_protocol: process.env.LLM_API_FORMAT || 'openai-chat-completions',
+      llm_base_url_configured: Boolean(LLM_BASE_URL), mode: LLM_ENABLED ? 'api' : 'demo', data_dir: DATA_DIR}
+  }
+  if (route === 'llm/test' && verb === 'POST') {
+    if (!LLM_ENABLED) fail('模型接口未配置完整，请检查 LLM_BASE_URL、LLM_API_KEY、LLM_MODEL。', 400)
+    const reply = await llmGenerate('你是连通性测试助手。只需按用户要求回复，不要添加解释。', '请只回复：Novel Studio API OK', {temperature: 0, maxTokens: 32})
+    return {status: 'ok', model: LLM_MODEL, reply}
+  }
+  if (route === 'knowledge/methodologies' && verb === 'GET') return readMethodologyIndex()
+  if (route.startsWith('knowledge/methodologies/') && verb === 'GET') {
+    const id = segments[2]
+    const item = readMethodologyIndex().find(entry => entry.id === id)
+    if (!item) fail('方法论条目不存在', 404)
+    return item
+  }
+  if (route === 'projects' && verb === 'GET') {
+    return all(`SELECT p.*,(SELECT COUNT(*) FROM chapters c WHERE c.project_id=p.id) AS chapter_count,(SELECT COALESCE(SUM(word_count),0) FROM chapters c WHERE c.project_id=p.id) AS total_words FROM projects p ORDER BY p.updated_at DESC`)
+      .map(item => ({...item, is_demo: Boolean(item.is_demo)}))
+  }
+  if (route === 'demo' && verb === 'POST') {
+    const projectId = makeId('demo'), chapterId = makeId('ch'), timestamp = now()
+    transaction(() => {
+      run('INSERT INTO projects(id,title,genre,premise,is_demo,created_at,updated_at) VALUES(?,?,?,?,1,?,?)', projectId, '雾港来信 · 示例项目', '悬疑', '年轻的航海学徒林舟顺着一封无署名信，寻找失踪船长留下的线索。', timestamp, timestamp)
+      run('INSERT INTO chapters(id,project_id,number,title,outline,body,status,word_count,created_at,updated_at) VALUES(?,?,1,?,?,?,?,?,?,?)', chapterId, projectId, '旧灯塔的钥匙', '林舟循信找到铜钥匙，发现它与失踪船长有关。', DEMO_BODY, 'draft', wordCount(DEMO_BODY), timestamp, timestamp)
+      updateFts(chapterById(projectId, chapterId))
+    })
+    const project = projectById(projectId)
+    saveProjectFiles(project)
+    saveChapterFile(projectId, chapterById(projectId, chapterId))
+    return project
+  }
+  if (route === 'projects' && verb === 'POST') {
+    const title = requireString(body.title).trim()
+    if (!title || title.length > 120) fail('小说名称必填，且不能超过 120 个字符。')
+    const projectId = makeId('novel'), timestamp = now()
+    run('INSERT INTO projects(id,title,genre,platform,target_words,premise,world_bible,style_guide,story_outline,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+      projectId, title, body.genre ?? '玄幻', body.platform ?? '番茄小说', Number(body.target_words ?? 2000000),
+      body.premise ?? '', body.world_bible ?? '', body.style_guide ?? '', body.story_outline ?? '', timestamp, timestamp)
+    const project = projectById(projectId)
+    saveProjectFiles(project)
+    return project
+  }
+
+  const projectId = segments[1]
+  if (segments[0] === 'projects' && projectId) {
+    if (segments.length === 2 && verb === 'GET') {
+      const project = projectById(projectId)
+      const chapters = all('SELECT * FROM chapters WHERE project_id=? ORDER BY number', projectId)
+      return {...project, chapter_count: chapters.length, total_words: chapters.reduce((sum, c) => sum + c.word_count, 0), chapters}
+    }
+    if (segments.length === 2 && verb === 'PATCH') {
+      const allowed = ['title', 'genre', 'platform', 'target_words', 'premise', 'world_bible', 'style_guide', 'story_outline']
+      const entries = Object.entries(body).filter(([key]) => allowed.includes(key))
+      if (entries.some(([, value]) => value == null)) fail('项目字段不能设置为 null', 400)
+      if (entries.length) {
+        projectById(projectId)
+        const assignments = entries.map(([key]) => `${key}=?`).join(',')
+        run(`UPDATE projects SET ${assignments},updated_at=? WHERE id=?`, ...entries.map(([, value]) => value), now(), projectId)
+      }
+      const project = projectById(projectId)
+      saveProjectFiles(project)
+      return project
+    }
+    if (segments[2] === 'chapters' && segments.length === 3 && verb === 'GET') {
+      projectById(projectId)
+      return all('SELECT * FROM chapters WHERE project_id=? ORDER BY number', projectId)
+    }
+    if (segments[2] === 'chapters' && segments.length === 3 && verb === 'POST') {
+      projectById(projectId)
+      const id = makeId('ch'), timestamp = now()
+      const number = Number(one('SELECT COALESCE(MAX(number),0)+1 AS next_no FROM chapters WHERE project_id=?', projectId)?.next_no || 1)
+      run('INSERT INTO chapters(id,project_id,number,title,outline,body,summary,status,word_count,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+        id, projectId, number, requireString(body.title, '未命名章节'), requireString(body.outline), '', '', 'planning', 0, timestamp, timestamp)
+      const chapter = chapterById(projectId, id)
+      updateFts(chapter)
+      const markdownPath = saveChapterFile(projectId, chapter)
+      return {...chapter, markdown_path: markdownPath}
+    }
+    if (segments[2] === 'chapters' && segments[3] && segments.length === 4 && verb === 'GET') return chapterById(projectId, segments[3])
+    if (segments[2] === 'chapters' && segments[3] && segments.length === 4 && verb === 'PATCH') {
+      const chapterId = segments[3]
+      const data = Object.fromEntries(Object.entries(body).filter(([key]) => ['title', 'outline', 'body', 'status'].includes(key)))
+      for (const [key, value] of Object.entries(data)) if (value == null) fail(`${key} 不能为 null`, 400)
+      const result = transaction(() => {
+        const chapter = chapterById(projectId, chapterId)
+        if (body.expected_revision && body.expected_revision !== chapter.updated_at) fail('章节已更新，请重新加载后再应用生成内容。', 409)
+        if (data.body !== undefined && data.body !== chapter.body && one(`SELECT 1 FROM memory_proposals WHERE project_id=? AND chapter_id=? AND status='approved' LIMIT 1`, projectId, chapterId)) {
+          fail('本章已有批准的记忆提案，不能修改正文。', 409)
+        }
+        if (Object.entries(data).some(([key, value]) => chapter[key] !== value)) {
+          const updated: SqlRow = {...chapter, ...data, word_count: wordCount(data.body ?? chapter.body), updated_at: new Date(Math.max(Date.now(), new Date(chapter.updated_at).getTime() + 1)).toISOString()}
+          run('UPDATE chapters SET title=?,outline=?,body=?,status=?,word_count=?,updated_at=? WHERE id=? AND project_id=?',
+            updated.title, updated.outline, updated.body, updated.status, updated.word_count, updated.updated_at, chapterId, projectId)
+          updateFts(updated)
+          return updated
+        }
+        return chapter
+      })
+      return {...result, markdown_path: saveChapterFile(projectId, result)}
+    }
+
+    if (segments[2] === 'chapters' && segments[3] && segments[4]) {
+      const chapterId = segments[3], action = segments[4]
+      const project = projectById(projectId)
+      const chapter = chapterById(projectId, chapterId)
+      const isDemo = Boolean(project.is_demo) || !LLM_ENABLED
+      if (action === 'generate-outline' && verb === 'POST') {
+        const context = isDemo ? '' : buildContext(projectId, chapterId, `${chapter.title} ${requireString(body.instruction)}`)
+        let outline: any
+        if (isDemo) outline = {goal: '主角追查上一章留下的线索，为此承担一次具体代价。', beats: ['主角检查线索，发现它指向一个正在被清理的现场。', '看守阻止主角靠近，主角用手中的情报换取短暂通行。', '主角找到被藏起来的记录，却同时暴露了自己的身份。'], ending: '记录里出现了熟人的名字，而对方已经赶到了现场。'}
+        else {
+          const raw = await llmGenerate(SYSTEM_PLANNER, outlinePrompt(context, chapter, requireString(body.instruction)), {temperature: 0.75, maxTokens: 900})
+          outline = parseModelJson<any>(raw, '章纲')
+          if (!outline.goal || !Array.isArray(outline.beats) || outline.beats.length < 3 || !outline.ending) fail('模型返回的短章纲格式不正确，请重试。', 502)
+        }
+        return {text: `## 本章目标\n${outline.goal}\n\n## 情节节拍\n${outline.beats.map((beat: string, index: number) => `${index + 1}. ${beat}`).join('\n')}\n\n## 结尾\n${outline.ending}`, outline, source_revision: chapter.updated_at, is_demo: isDemo}
+      }
+      if (action === 'generate-draft' && verb === 'POST') {
+        if (!String(chapter.outline || '').trim()) fail('请先填写或生成章节纲要', 400)
+        const context = isDemo ? '' : buildContext(projectId, chapterId, `${chapter.title} ${chapter.outline}`)
+        const targetWords = Math.max(300, Math.min(10000, Number(body.target_words || 2500)))
+        const text = isDemo ? demoDraft(chapter) : await llmGenerate(SYSTEM_AUTHOR, draftPrompt(context, chapter, requireString(body.instruction), targetWords), {temperature: 0.9, maxTokens: targetWords * 2})
+        return {text, is_demo: isDemo, context_chars: context.length, model: isDemo ? 'demo' : LLM_MODEL, source_revision: chapter.updated_at}
+      }
+      if (action === 'review' && verb === 'POST') {
+        if (!String(chapter.body || '').trim()) fail('章节正文为空', 400)
+        const context = buildContext(projectId, chapterId, chapter.title)
+        const warnings = checkConsistency(projectId, chapter)
+        const review = isDemo
+          ? '## 演示审查结果\n\n本次审查使用演示规则。正式审查时建议依次检查：\n1. 本章目标是否清晰，是否有真正阻碍；\n2. 人物是否基于自己的动机行动；\n3. 是否产生新信息或改变局势；\n4. 情绪是否有铺垫和反馈；\n5. 结尾是否自然推动下一章；\n6. 是否重复解释、重复描写或用旁白替代场景。\n\n演示模式只展示规则提示，不代表本章通过质量审查。'
+          : await llmGenerate(SYSTEM_EDITOR, reviewPrompt(context, chapter), {temperature: 0.35})
+        return {review, warnings, is_demo: isDemo}
+      }
+      if (action === 'extract-memory' && verb === 'POST') {
+        if (!String(chapter.body || '').trim()) fail('章节正文为空', 400)
+        const fingerprint = bodyFingerprint(chapter.body)
+        let payload: any
+        if (isDemo) {
+          const text = String(chapter.body).replace(/\s+/g, ' ').trim()
+          payload = {summary: text.slice(0, 260) + (text.length > 260 ? '……' : ''), story_time: '', locations: [], events: [], character_changes: [], entity_changes: [], foreshadowings: [], knowledge_changes: [], emotional_beats: [], uncertainties: ['此提案由本地演示逻辑生成，未使用模型。']}
+          if (project.is_demo && chapter.body === DEMO_BODY) {
+            payload.events = [{event_type: 'discovery', subject_name: '林舟', description: '林舟在旧灯塔找到了铜钥匙。'}]
+            payload.entity_changes = [{name: '铜钥匙', entity_type: 'item', change_type: '持有者', before: '', after: '林舟', evidence: '林舟在旧灯塔找到了铜钥匙。'}]
+            payload.knowledge_changes = [{character_name: '林舟', fact: '铜钥匙能打开档案室。', source: '守塔人'}]
+          }
+        } else {
+          const context = buildContext(projectId, chapterId, chapter.title)
+          payload = parseModelJson<any>(await llmGenerate(SYSTEM_MEMORY, memoryPrompt(context, chapter), {temperature: 0.2}), '记忆')
+          for (const key of ['summary', 'events', 'character_changes', 'entity_changes', 'foreshadowings', 'knowledge_changes', 'uncertainties']) {
+            if (payload[key] == null) payload[key] = key === 'summary' ? '' : []
+          }
+        }
+        const proposalId = makeId('mem'), timestamp = now()
+        transaction(() => {
+          const current = chapterById(projectId, chapterId)
+          if (bodyFingerprint(current.body) !== fingerprint) fail('章节正文已变化，请重新提取记忆', 409)
+          run('INSERT INTO memory_proposals(id,project_id,chapter_id,payload_json,status,created_at,body_fingerprint,is_demo) VALUES(?,?,?,?,?,?,?,?)', proposalId, projectId, chapterId, json(payload), 'pending', timestamp, fingerprint, isDemo ? 1 : 0)
+        })
+        const proposalDir = path.join(safeProjectDir(projectId), 'memory', 'proposals')
+        mkdirSync(proposalDir, {recursive: true})
+        writeFileSync(path.join(proposalDir, `${proposalId}.json`), JSON.stringify(payload, null, 2), 'utf8')
+        return {id: proposalId, payload, status: 'pending', is_demo: isDemo}
+      }
+    }
+
+    if (segments[2] === 'memory' && segments[3] === 'proposals' && segments.length === 4 && verb === 'GET') {
+      projectById(projectId)
+      return all('SELECT * FROM memory_proposals WHERE project_id=? ORDER BY created_at DESC', projectId)
+        .map(item => ({...item, payload: fromJson(item.payload_json, {}), is_demo: Boolean(item.is_demo)}))
+    }
+    if (segments[2] === 'memory' && segments[3] === 'proposals' && segments[4] && segments[5] && verb === 'POST') {
+      const proposalId = segments[4], action = segments[5]
+      if (action === 'reject') {
+        const existing = one('SELECT * FROM memory_proposals WHERE id=? AND project_id=?', proposalId, projectId)
+        if (!existing) fail('记忆提案不存在', 404)
+        if (existing.status !== 'pending') fail('该提案已经处理', 409)
+        run("UPDATE memory_proposals SET status='rejected',reviewed_at=? WHERE id=? AND project_id=? AND status='pending'", now(), proposalId, projectId)
+        return {status: 'rejected', chapter_id: existing.chapter_id}
+      }
+      if (action === 'approve') {
+        const approved = transaction(() => {
+          const proposal = one('SELECT * FROM memory_proposals WHERE id=? AND project_id=?', proposalId, projectId)
+          if (!proposal) fail('记忆提案不存在', 404)
+          if (proposal.status !== 'pending') fail('该提案已经处理', 409)
+          const project = projectById(projectId)
+          if (proposal.is_demo && !project.is_demo) fail('普通项目不能批准演示提案，请配置模型后重新提取记忆', 409)
+          const chapter = chapterById(projectId, proposal.chapter_id)
+          if (proposal.body_fingerprint !== bodyFingerprint(chapter.body)) fail('提案对应的章节正文无法验证或已变化，请重新提取记忆', 409)
+          if (one("SELECT 1 FROM memory_proposals WHERE project_id=? AND chapter_id=? AND status='approved' LIMIT 1", projectId, chapter.id)) fail('本章已有已批准的记忆提案', 409)
+          const payload = fromJson<any>(proposal.payload_json, {})
+          const timestamp = now()
+          run('UPDATE chapters SET summary=?,updated_at=? WHERE id=?', payload.summary || '', timestamp, chapter.id)
+          run("UPDATE memory_proposals SET status='approved',reviewed_at=? WHERE id=?", timestamp, proposalId)
+
+          for (const ev of payload.events || []) {
+            const subjectName = String(ev.subject_name || '').trim()
+            let subject = subjectName ? one('SELECT * FROM characters WHERE project_id=? AND name=?', projectId, subjectName) : undefined
+            let subjectId = subject ? subject.id : subjectName
+            let eventType = ev.event_type || 'story_event'
+            const isDeath = ['death', 'dead', 'killed', 'murder'].some(token => String(eventType).toLowerCase().includes(token)) || ['死亡', '击杀', '身亡'].some(token => String(eventType).includes(token))
+            if (isDeath) {
+              eventType = 'character_death'
+              if (subjectName) {
+                let previousStatus = ''
+                if (subject) {
+                  if (canUpdateCurrentState(subject.updated_chapter, chapter.number)) {
+                    previousStatus = subject.status
+                    const oldState = fromJson<Record<string, any>>(subject.current_state_json, {})
+                    oldState.life_status = 'dead'
+                    run("UPDATE characters SET status='dead',current_state_json=?,updated_chapter=?,updated_at=? WHERE id=?", json(oldState), chapter.number, timestamp, subject.id)
+                  }
+                } else {
+                  subjectId = makeId('char')
+                  run('INSERT INTO characters(id,project_id,name,role,profile,current_state_json,status,updated_chapter,updated_at) VALUES(?,?,?,?,?,?,?,?,?)', subjectId, projectId, subjectName, '待补充', '由已批准的死亡事件创建，请补充人物档案。', json({life_status: 'dead'}), 'dead', chapter.number, timestamp)
+                }
+                run('INSERT INTO character_state_history(id,character_id,chapter_id,chapter_number,field,before_value,after_value,evidence,created_at) VALUES(?,?,?,?,?,?,?,?,?)', makeId('cstate'), subjectId, chapter.id, chapter.number, 'life_status', previousStatus, 'dead', ev.evidence || ev.description || '', timestamp)
+              }
+            }
+            run('INSERT INTO events(id,project_id,chapter_id,chapter_number,event_type,subject_id,description,story_time,canon_status,payload_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)', makeId('evt'), projectId, chapter.id, chapter.number, eventType, subjectId, ev.description || '', ev.story_time || payload.story_time || '', 'confirmed', json(ev), timestamp)
+          }
+          for (const change of payload.character_changes || []) {
+            const name = String(change.name || '').trim()
+            if (!name) continue
+            const field = change.change_type || 'state'
+            const beforeValue = String(change.before ?? ''), afterValue = String(change.after ?? '')
+            const existing = one('SELECT * FROM characters WHERE project_id=? AND name=?', projectId, name)
+            const characterId = existing ? existing.id : makeId('char')
+            if (existing && canUpdateCurrentState(existing.updated_chapter, chapter.number)) {
+              const state = fromJson<Record<string, any>>(existing.current_state_json, {})
+              if (afterValue) state[field] = afterValue
+              let status = existing.status
+              if (['life_status', 'status'].includes(field)) {
+                const normalized = afterValue.toLowerCase()
+                if (['dead', 'deceased', '死亡', '已死亡'].includes(normalized) || normalized.includes('死亡')) status = 'dead'
+                else if (['alive', '存活', '活着'].includes(normalized)) status = 'alive'
+              }
+              run('UPDATE characters SET current_state_json=?,status=?,updated_chapter=?,updated_at=? WHERE id=?', json(state), status, chapter.number, timestamp, characterId)
+            } else if (!existing) {
+              const normalized = afterValue.toLowerCase()
+              const status = ['life_status', 'status'].includes(field) && (['dead', 'deceased', '死亡', '已死亡'].includes(normalized) || normalized.includes('死亡')) ? 'dead' : 'alive'
+              run('INSERT INTO characters(id,project_id,name,role,profile,current_state_json,status,updated_chapter,updated_at) VALUES(?,?,?,?,?,?,?,?,?)', characterId, projectId, name, '待补充', '由已批准章节记忆提案创建，请补充人物档案。', json(afterValue ? {[field]: afterValue} : {}), status, chapter.number, timestamp)
+            }
+            run('INSERT INTO character_state_history(id,character_id,chapter_id,chapter_number,field,before_value,after_value,evidence,created_at) VALUES(?,?,?,?,?,?,?,?,?)', makeId('cstate'), characterId, chapter.id, chapter.number, field, beforeValue, afterValue, change.evidence || '', timestamp)
+          }
+          for (const change of payload.entity_changes || []) {
+            const name = String(change.name || '').trim()
+            if (!name) continue
+            const field = change.change_type || 'state'
+            const beforeValue = String(change.before ?? ''), afterValue = String(change.after ?? '')
+            const existing = one('SELECT * FROM entities WHERE project_id=? AND name=?', projectId, name)
+            const entityId = existing ? existing.id : makeId('ent')
+            if (existing && canUpdateCurrentState(existing.updated_chapter, chapter.number)) {
+              const state = fromJson<Record<string, any>>(existing.current_state_json, {})
+              if (afterValue) state[field] = afterValue
+              run('UPDATE entities SET current_state_json=?,updated_chapter=?,updated_at=? WHERE id=?', json(state), chapter.number, timestamp, entityId)
+            } else if (!existing) {
+              run('INSERT INTO entities(id,project_id,entity_type,name,profile,current_state_json,status,updated_chapter,updated_at) VALUES(?,?,?,?,?,?,?,?,?)', entityId, projectId, change.entity_type || 'item', name, '由已批准章节记忆提案创建，请补充档案。', json(afterValue ? {[field]: afterValue} : {}), 'active', chapter.number, timestamp)
+            }
+            run('INSERT INTO entity_state_history(id,entity_id,chapter_id,chapter_number,field,before_value,after_value,evidence,created_at) VALUES(?,?,?,?,?,?,?,?,?)', makeId('estate'), entityId, chapter.id, chapter.number, field, beforeValue, afterValue, change.evidence || '', timestamp)
+          }
+          for (const knowledge of payload.knowledge_changes || []) {
+            if (!knowledge || typeof knowledge === 'string') continue
+            const characterName = String(knowledge.character_name || '').trim(), fact = String(knowledge.fact || '').trim()
+            if (!characterName || !fact) continue
+            const character = one('SELECT id FROM characters WHERE project_id=? AND name=?', projectId, characterName)
+            const duplicate = one('SELECT id FROM knowledge_changes WHERE project_id=? AND chapter_id=? AND character_name=? AND fact=?', projectId, chapter.id, characterName, fact)
+            if (!duplicate) run('INSERT INTO knowledge_changes(id,project_id,character_id,character_name,fact,source,certainty,chapter_id,chapter_number,canon_status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)', makeId('know'), projectId, character?.id ?? null, characterName, fact, knowledge.source || '', knowledge.certainty || 'confirmed', chapter.id, chapter.number, 'confirmed', timestamp)
+          }
+          for (const item of payload.foreshadowings || []) {
+            const label = String(item.label || '').trim()
+            if (!label) continue
+            const existing = one('SELECT * FROM foreshadowings WHERE project_id=? AND label=?', projectId, label)
+            const change = item.change
+            const status = ['paid_off', 'recalled', '回收'].includes(change) ? 'paid_off' : ['abandoned', '废弃'].includes(change) ? 'abandoned' : ['revealed', '部分揭示'].includes(change) ? 'revealed' : 'open'
+            if (existing) {
+              if (canUpdateCurrentState(existing.updated_chapter ?? existing.introduced_chapter, chapter.number)) run('UPDATE foreshadowings SET status=?,description=?,updated_chapter=?,updated_at=? WHERE id=?', status, item.description || '', chapter.number, timestamp, existing.id)
+              if (chapter.number < existing.introduced_chapter) run('UPDATE foreshadowings SET introduced_chapter=? WHERE id=?', chapter.number, existing.id)
+            } else {
+              run('INSERT INTO foreshadowings(id,project_id,label,description,introduced_chapter,planned_payoff,status,updated_chapter,updated_at) VALUES(?,?,?,?,?,?,?,?,?)', makeId('foreshadow'), projectId, label, item.description || '', chapter.number, '', status, chapter.number, timestamp)
+            }
+          }
+          const refreshed = chapterById(projectId, chapter.id)
+          updateFts({...refreshed, summary: payload.summary || ''})
+          return {payload, chapterId: chapter.id, chapterNumber: chapter.number, chapterTitle: chapter.title}
+        })
+        const summaryDir = path.join(safeProjectDir(projectId), 'memory', 'summaries')
+        mkdirSync(summaryDir, {recursive: true})
+        const summaryDoc = `# 第 ${approved.chapterNumber} 章《${approved.chapterTitle}》摘要\n\n${approved.payload.summary || ''}\n\n## 确认事件\n${(approved.payload.events || []).map((event: any) => `- ${event.description || ''}`).join('\n')}`
+        writeFileSync(path.join(summaryDir, `chapter-${String(approved.chapterNumber).padStart(4, '0')}.md`), summaryDoc, 'utf8')
+        return {status: 'approved', chapter_id: approved.chapterId, summary: approved.payload.summary || ''}
+      }
+    }
+    if (segments[2] === 'memory' && segments.length === 3 && verb === 'GET') return getMemory(projectId)
+    if (segments[2] === 'characters' && segments[3] === 'generate' && verb === 'POST') {
+      const project = projectById(projectId)
+      const rows = all('SELECT name,role,profile FROM characters WHERE project_id=? ORDER BY updated_at DESC LIMIT 30', projectId)
+      const existingCharacters = rows.map(row => `- ${row.name}（${row.role || '未分类'}）：${row.profile}`).join('\n') || '（暂无已有人物）'
+      const isDemo = project.is_demo || !LLM_ENABLED
+      const prompt = `请为这部小说设计一个新的配角。\n\n【作者要求】\n${body.instruction || '无。请根据世界观和故事简介，自行设计一个对主线有价值的配角。'}\n\n【故事简介】\n${project.premise || '（未填写）'}\n\n【世界观圣经】\n${project.world_bible || '（未填写）'}\n\n【全书 / 当前卷大纲】\n${project.story_outline || '（未填写）'}\n\n【已有人物】\n${existingCharacters}\n\n输出 JSON：{"name":"人物姓名","role":"配角","profile":"人物档案","status":"alive","current_state":{"身份":"","所在位置":""}}`
+      const character = isDemo ? {name: '青衫客', role: '配角', profile: '【演示档案】一名来历不明的游历修士，言谈间对主角的处境似有深意，可作为推动主线剧情的引路者。配置模型 API 后可生成针对本书世界观与已有剧情的专属配角。', status: 'alive', current_state: {身份: '游历修士', 所在位置: '未定'}} : parseModelJson<any>(await llmGenerate(SYSTEM_CHARACTER, prompt, {temperature: 0.8}), '人物档案')
+      return {character, is_demo: isDemo}
+    }
+    if (segments[2] === 'characters' && segments.length === 3 && verb === 'POST') return createCharacter(projectId, body)
+    if (segments[2] === 'characters' && segments[3] && segments.length === 4 && verb === 'PATCH') return updateCharacter(projectId, segments[3], body, 'character')
+    if (segments[2] === 'entities' && segments.length === 3 && verb === 'POST') return createEntity(projectId, body)
+    if (segments[2] === 'entities' && segments[3] && segments.length === 4 && verb === 'PATCH') return updateCharacter(projectId, segments[3], body, 'entity')
+    if (segments[2] === 'search' && verb === 'POST') {
+      projectById(projectId)
+      const query = requireString(body.query).trim()
+      if (!query) fail('请输入至少两个字符的检索词', 400)
+      const tokens = [...query.matchAll(/[A-Za-z0-9_]+|[\u4e00-\u9fff]+/g)].map(match => match[0]).filter(token => token.length > 1).slice(0, 10)
+      if (!tokens.length) fail('请输入至少两个字符的检索词', 400)
+      const limit = Math.max(1, Math.min(30, Number(body.limit || 10)))
+      return searchChapterRows(projectId, query, undefined, limit)
+    }
+    if (segments[2] === 'methodologies' && segments.length === 3 && verb === 'GET') {
+      const project = projectById(projectId)
+      return methodologiesForProject(projectId, project.genre)
+    }
+    if (segments[2] === 'methodologies' && segments[3] && segments.length === 4 && verb === 'PATCH') {
+      const project = projectById(projectId)
+      const entry = methodologiesForProject(projectId, project.genre).find(item => item.id === segments[3])
+      if (!entry) fail('方法论条目不存在', 404)
+      if (!entry.editable) fail('平台调研条目仅供查阅', 403)
+      if (body.title != null && (!String(body.title).trim() || String(body.title).length > 120)) fail('方法论标题不能为空且不能超过 120 个字符')
+      if (body.content != null && (!String(body.content).trim() || String(body.content).length > 12000)) fail('创作指导不能为空且不能超过 12000 个字符')
+      const fields = ['title', 'content', 'enabled_override'].filter(key => Object.hasOwn(body, key))
+      if (fields.some(key => key === 'enabled_override' && body[key] != null && typeof body[key] !== 'boolean')) fail('enabled_override 必须是布尔值或 null')
+      if (fields.length) {
+        const columns = fields.map(key => `${key}=excluded.${key}`).join(',')
+        run(`INSERT INTO project_methodology_overrides(project_id,method_id,${fields.join(',')}) VALUES(${Array(fields.length + 2).fill('?').join(',')}) ON CONFLICT(project_id,method_id) DO UPDATE SET ${columns}`,
+          projectId, segments[3], ...fields.map(key => body[key] === null ? null : (key === 'enabled_override' ? Number(body[key]) : body[key])))
+      }
+      return methodologiesForProject(projectId, project.genre).find(item => item.id === segments[3])
+    }
+    if (segments[2] === 'methodologies' && segments[3] && segments.length === 4 && verb === 'DELETE') {
+      const project = projectById(projectId)
+      const entry = methodologiesForProject(projectId, project.genre).find(item => item.id === segments[3])
+      if (!entry) fail('方法论条目不存在', 404)
+      if (!entry.editable) fail('平台调研条目仅供查阅', 403)
+      run('DELETE FROM project_methodology_overrides WHERE project_id=? AND method_id=?', projectId, segments[3])
+      return methodologiesForProject(projectId, project.genre).find(item => item.id === segments[3])
+    }
+  }
+  fail(`未找到 API：${verb} /api/${route}`, 404)
+}
+
+function getMemory(projectId: string) {
+  projectById(projectId)
+  const characters = all('SELECT * FROM characters WHERE project_id=? ORDER BY name', projectId).map(row => ({
+    ...row, aliases: fromJson(row.aliases_json, []), current_state: fromJson(row.current_state_json, {}),
+    history: all('SELECT chapter_number,field,before_value,after_value,evidence FROM character_state_history WHERE character_id=? ORDER BY chapter_number', row.id),
+  }))
+  const entities = all('SELECT * FROM entities WHERE project_id=? ORDER BY entity_type,name', projectId).map(row => ({
+    ...row, aliases: fromJson(row.aliases_json, []), current_state: fromJson(row.current_state_json, {}),
+    history: all('SELECT chapter_number,field,before_value,after_value,evidence FROM entity_state_history WHERE entity_id=? ORDER BY chapter_number', row.id),
+  }))
+  const events = all('SELECT * FROM events WHERE project_id=? ORDER BY chapter_number DESC LIMIT 100', projectId)
+  const knowledge = all('SELECT * FROM knowledge_changes WHERE project_id=? ORDER BY chapter_number DESC LIMIT 200', projectId)
+  const foreshadowings = all('SELECT * FROM foreshadowings WHERE project_id=? ORDER BY introduced_chapter', projectId)
+  const summaries = all("SELECT id,number,title,summary,status FROM chapters WHERE project_id=? AND summary<>'' ORDER BY number DESC LIMIT 30", projectId).reverse()
+  const pending = one("SELECT COUNT(*) AS n FROM memory_proposals WHERE project_id=? AND status='pending'", projectId)?.n || 0
+  return {characters, entities, events, knowledge_changes: knowledge, foreshadowings, summaries, pending_proposals: pending}
+}
+
+function createCharacter(projectId: string, body: any) {
+  const name = requireString(body.name).trim()
+  if (!name || name.length > 100) fail('人物名称必填，且不能超过 100 个字符。')
+  projectById(projectId)
+  const id = makeId('char')
+  run('INSERT INTO characters(id,project_id,name,aliases_json,role,profile,current_state_json,status,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
+    id, projectId, name, json(body.aliases || []), body.role || '', body.profile || '', json(body.current_state || {}), body.status || 'alive', now())
+  return {...one('SELECT * FROM characters WHERE id=?', id), aliases: body.aliases || [], current_state: body.current_state || {}}
+}
+function createEntity(projectId: string, body: any) {
+  const name = requireString(body.name).trim()
+  if (!name || name.length > 120) fail('实体名称必填，且不能超过 120 个字符。')
+  projectById(projectId)
+  const id = makeId('ent')
+  run('INSERT INTO entities(id,project_id,entity_type,name,aliases_json,profile,current_state_json,status,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
+    id, projectId, body.entity_type || 'item', name, json(body.aliases || []), body.profile || '', json(body.current_state || {}), body.status || 'active', now())
+  return {...one('SELECT * FROM entities WHERE id=?', id), aliases: body.aliases || [], current_state: body.current_state || {}}
+}
+function updateCharacter(projectId: string, entityId: string, body: any, kind: 'character' | 'entity') {
+  const table = kind === 'character' ? 'characters' : 'entities'
+  const historyTable = kind === 'character' ? 'character_state_history' : 'entity_state_history'
+  const fk = kind === 'character' ? 'character_id' : 'entity_id'
+  const existing = one(`SELECT * FROM ${table} WHERE id=? AND project_id=?`, entityId, projectId)
+  if (!existing) fail(kind === 'character' ? '人物不存在' : '实体不存在', 404)
+  const effectiveChapter = Number(body.effective_chapter || 0)
+  const chapterId = effectiveChapter ? one('SELECT id FROM chapters WHERE project_id=? AND number=?', projectId, effectiveChapter)?.id ?? null : null
+  const updates: Record<string, any> = {}
+  for (const key of ['name', 'role', 'profile', 'status']) if (body[key] != null && (key !== 'role' || kind === 'character')) updates[key] = body[key]
+  if (body.aliases != null) updates.aliases_json = json(body.aliases)
+  if (body.current_state != null) updates.current_state_json = json(body.current_state)
+  if (updates.status != null && updates.status !== existing.status) {
+    run(`INSERT INTO ${historyTable}(id,${fk},chapter_id,chapter_number,field,before_value,after_value,evidence,created_at) VALUES(?,?,?,?,?,?,?,?,?)`,
+      makeId(kind === 'character' ? 'cstate' : 'estate'), entityId, chapterId, effectiveChapter, 'status', existing.status, updates.status, '作者手动更新', now())
+  }
+  if (body.current_state != null) {
+    const oldState = fromJson<Record<string, any>>(existing.current_state_json, {})
+    for (const [field, after] of Object.entries(body.current_state as Record<string, any>)) {
+      if (oldState[field] !== after) run(`INSERT INTO ${historyTable}(id,${fk},chapter_id,chapter_number,field,before_value,after_value,evidence,created_at) VALUES(?,?,?,?,?,?,?,?,?)`,
+        makeId(kind === 'character' ? 'cstate' : 'estate'), entityId, chapterId, effectiveChapter, field, serializedStateValue(oldState[field]), serializedStateValue(after), '作者手动更新', now())
+    }
+  }
+  updates.updated_at = now()
+  const fields = Object.keys(updates)
+  run(`UPDATE ${table} SET ${fields.map(field => `${field}=?`).join(',')} WHERE id=?`, ...fields.map(field => updates[field]), entityId)
+  const result = one(`SELECT * FROM ${table} WHERE id=?`, entityId)!
+  return {...result, aliases: fromJson(result.aliases_json, []), current_state: fromJson(result.current_state_json, {})}
+}
+
+export async function createDraftStream(projectId: string, chapterId: string, body: any, signal?: AbortSignal): Promise<Response> {
+  const project = projectById(projectId)
+  const chapter = chapterById(projectId, chapterId)
+  if (!String(chapter.outline || '').trim()) fail('请先填写或生成章节纲要', 400)
+  const isDemo = Boolean(project.is_demo) || !LLM_ENABLED
+  const context = isDemo ? '' : buildContext(projectId, chapterId, `${chapter.title} ${chapter.outline}`)
+  const targetWords = Math.max(300, Math.min(10000, Number(body.target_words || 2500)))
+  const prompt = draftPrompt(context, chapter, requireString(body.instruction), targetWords)
+  const encoder = new TextEncoder()
+  const event = (name: string, payload: unknown) => encoder.encode(`event: ${name}\ndata: ${JSON.stringify(payload)}\n\n`)
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      try {
+        let model = 'demo'
+        if (isDemo) {
+          const draft = demoDraft(chapter)
+          for (let index = 0; index < draft.length; index += 40) controller.enqueue(event('delta', {text: draft.slice(index, index + 40)}))
+        } else {
+          model = LLM_MODEL
+          for await (const text of await streamModelText(SYSTEM_AUTHOR, prompt, targetWords * 2, signal)) {
+            if (signal?.aborted) break
+            controller.enqueue(event('delta', {text}))
+          }
+        }
+        controller.enqueue(event('done', {source_revision: chapter.updated_at, is_demo: isDemo, model}))
+      } catch (error) {
+        if (!signal?.aborted) controller.enqueue(event('error', {message: error instanceof Error ? error.message : '正文生成失败'}))
+      } finally {
+        try { controller.close() } catch { /* client may have stopped the stream */ }
+      }
+    },
+  })
+  return new Response(stream, {headers: {'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no'}})
+}

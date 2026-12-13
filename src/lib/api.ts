@@ -1,0 +1,84 @@
+import type {Chapter, Health, Memory, Project, Proposal} from './types'
+
+export const API = '/api'
+export const OFFLINE_MESSAGE = '无法连接 Novel Studio。请确认 Next.js 应用已启动，然后重试。'
+
+export class ApiError extends Error {
+    status?: number
+    constructor(message: string, status?: number) {
+        super(message)
+        this.status = status
+    }
+}
+
+export const isOfflineError = (e: unknown) => e instanceof Error && e.message === OFFLINE_MESSAGE
+export const isConflict = (e: unknown) => e instanceof ApiError && e.status === 409
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+    let res: Response
+    try {
+        res = await fetch(`${API}${path}`, {
+            ...init,
+            headers: {'Content-Type': 'application/json', ...(init?.headers || {})},
+        })
+    } catch {
+        throw new ApiError(OFFLINE_MESSAGE)
+    }
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new ApiError(data.detail || data.message || `请求失败 (${res.status})`, res.status)
+    return data as T
+}
+
+export const api = {
+    health: () => request<Health>('/health'),
+    listProjects: () => request<Project[]>('/projects'),
+    getProject: (id: string) => request<Project>(`/projects/${id}`),
+    updateProject: (id: string, patch: Partial<Project>) =>
+        request<Project>(`/projects/${id}`, {method: 'PATCH', body: JSON.stringify(patch)}),
+    createProject: (form: Partial<Project>) =>
+        request<Project>('/projects', {method: 'POST', body: JSON.stringify(form)}),
+    openDemo: () => request<Project>('/demo', {method: 'POST'}),
+    getChapters: (id: string) => request<Chapter[]>(`/projects/${id}/chapters`),
+    createChapter: (projectId: string, title: string) =>
+        request<Chapter>(`/projects/${projectId}/chapters`, {method: 'POST', body: JSON.stringify({title})}),
+    patchChapter: (projectId: string, chapterId: string, patch: Partial<Chapter> & {expected_revision: string}) =>
+        request<Chapter>(`/projects/${projectId}/chapters/${chapterId}`, {method: 'PATCH', body: JSON.stringify(patch)}),
+    generateOutline: (projectId: string, chapterId: string, instruction: string) =>
+        request<{ outline: any; source_revision: string; is_demo: boolean }>(
+            `/projects/${projectId}/chapters/${chapterId}/generate-outline`,
+            {method: 'POST', body: JSON.stringify({instruction})}),
+    review: (projectId: string, chapterId: string) =>
+        request<{ review: string; warnings: any[]; is_demo: boolean }>(
+            `/projects/${projectId}/chapters/${chapterId}/review`, {method: 'POST'}),
+    extractMemory: (projectId: string, chapterId: string) =>
+        request<{ id: string; payload: any; is_demo: boolean }>(
+            `/projects/${projectId}/chapters/${chapterId}/extract-memory`, {method: 'POST'}),
+    getMemory: (id: string) => request<Memory>(`/projects/${id}/memory`),
+    getProposals: (id: string) => request<Proposal[]>(`/projects/${id}/memory/proposals`),
+    approveProposal: (projectId: string, id: string) =>
+        request(`/projects/${projectId}/memory/proposals/${id}/approve`, {method: 'POST'}),
+    rejectProposal: (projectId: string, id: string) =>
+        request(`/projects/${projectId}/memory/proposals/${id}/reject`, {method: 'POST'}),
+    generateCharacter: (projectId: string, instruction: string) =>
+        request<{ character: any; is_demo: boolean }>(
+            `/projects/${projectId}/characters/generate`,
+            {method: 'POST', body: JSON.stringify({instruction})}),
+    saveCharacter: (projectId: string, characterId: string | undefined, payload: Record<string, unknown>) =>
+        characterId
+            ? request(`/projects/${projectId}/characters/${characterId}`, {method: 'PATCH', body: JSON.stringify(payload)})
+            : request(`/projects/${projectId}/characters`, {method: 'POST', body: JSON.stringify(payload)}),
+    saveEntity: (projectId: string, entityId: string | undefined, payload: Record<string, unknown>) =>
+        entityId
+            ? request(`/projects/${projectId}/entities/${entityId}`, {method: 'PATCH', body: JSON.stringify(payload)})
+            : request(`/projects/${projectId}/entities`, {method: 'POST', body: JSON.stringify(payload)}),
+    search: (projectId: string, query: string) =>
+        request<any[]>(`/projects/${projectId}/search`, {method: 'POST', body: JSON.stringify({query, limit: 10})}),
+    // 方法库（项目级覆盖走复数路径，未选项目走全局目录）
+    listMethodologies: (projectId?: string) =>
+        request<any[]>(projectId ? `/projects/${projectId}/methodologies` : '/knowledge/methodologies'),
+    patchMethodology: (projectId: string, id: string, patch: Record<string, unknown>) =>
+        request(`/projects/${projectId}/methodologies/${encodeURIComponent(id)}`,
+            {method: 'PATCH', body: JSON.stringify(patch)}),
+    deleteMethodology: (projectId: string, id: string) =>
+        request(`/projects/${projectId}/methodologies/${encodeURIComponent(id)}`, {method: 'DELETE'}),
+}

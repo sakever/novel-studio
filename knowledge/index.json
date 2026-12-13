@@ -1,0 +1,82 @@
+[
+  {
+    "id": "chapter-engineering",
+    "title": "章节工程：目标、冲突、转折与钩子",
+    "category": "通用方法",
+    "genres": ["*"],
+    "summary": "把单章设计成一个可感知的叙事单元，而不是流水账。",
+    "status": "framework-draft",
+    "source_note": "Novel Studio 内部方法论草案，待结合目标平台与作品实测迭代。",
+    "file": "methods/chapter-engineering.md"
+  },
+  {
+    "id": "scene-craft",
+    "title": "场景写作：让信息通过行动出现",
+    "category": "通用方法",
+    "genres": ["*"],
+    "summary": "用人物目标、阻碍、行动、结果承载世界观和人物关系。",
+    "status": "framework-draft",
+    "source_note": "Novel Studio 内部方法论草案。",
+    "file": "methods/scene-craft.md"
+  },
+  {
+    "id": "emotional-rhythm",
+    "title": "情绪节奏：期待、压迫、释放与余韵",
+    "category": "通用方法",
+    "genres": ["*"],
+    "summary": "规划读者情绪变化，避免整章只有单一情绪或连续高强度。",
+    "status": "framework-draft",
+    "source_note": "Novel Studio 内部方法论草案。",
+    "file": "methods/emotional-rhythm.md"
+  },
+  {
+    "id": "character-motivation",
+    "title": "人物行动逻辑与知识边界",
+    "category": "通用方法",
+    "genres": ["*"],
+    "summary": "人物必须按目标、利益、性格和已知信息行动。",
+    "status": "framework-draft",
+    "source_note": "Novel Studio 内部方法论草案。",
+    "file": "methods/character-motivation.md"
+  },
+  {
+    "id": "xianxia-pack",
+    "title": "修仙 / 玄幻题材方法包",
+    "category": "题材方法包",
+    "genres": ["修仙", "玄幻", "仙侠"],
+    "summary": "力量体系、资源经济、境界成长、机缘代价和阶段目标。",
+    "status": "framework-draft",
+    "source_note": "题材工作框架，不代表任何平台官方规则；具体作品需作者确认。",
+    "file": "methods/genre-xianxia.md"
+  },
+  {
+    "id": "western-fantasy-pack",
+    "title": "西方奇幻题材方法包",
+    "category": "题材方法包",
+    "genres": ["西幻", "奇幻", "骑士", "魔法"],
+    "summary": "魔法约束、历史层次、文化差异、权力结构与冒险目标。",
+    "status": "framework-draft",
+    "source_note": "题材工作框架，不是某位作者的文风复刻指南。",
+    "file": "methods/genre-western-fantasy.md"
+  },
+  {
+    "id": "male-fiction-checklist",
+    "title": "男频长篇创作检查表",
+    "category": "读者向创作参考",
+    "genres": ["男频"],
+    "summary": "检查主线承诺、成长证据、阶段兑现和连载节奏。",
+    "status": "framework-draft",
+    "source_note": "面向男频长篇的创作建议，可按作品调整。平台官方规则请查阅平台原文。",
+    "file": "methods/male-fiction-checklist.md"
+  },
+  {
+    "id": "platform-research-checklist",
+    "title": "平台规则调研清单（待核实）",
+    "category": "平台研究",
+    "genres": ["*"],
+    "summary": "记录番茄等平台的投稿要求、内容治理、更新与签约规则及来源日期。",
+    "status": "research-required",
+    "source_note": "此项刻意不预置未经核实的政策结论；每条规则必须附官方来源与更新时间。",
+    "file": "methods/platform-research-checklist.md"
+  }
+]

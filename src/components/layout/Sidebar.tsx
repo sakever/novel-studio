@@ -1,8 +1,13 @@
+import {useState} from 'react'
 import {
     BookOpen, BrainCircuit, ChevronDown, Globe2, Library,
-    PenLine, Plus, RefreshCw, Users,
+    PenLine, Plus, RefreshCw, Trash2, Users,
 } from 'lucide-react'
 import {Button} from '@/components/ui/button'
+import {
+    AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+    AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import {
     DropdownMenu, DropdownMenuContent, DropdownMenuItem,
     DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -22,6 +27,7 @@ type Props = {
     onChooseChapter: (chapter: Chapter) => void
     onNewChapter: () => void
     onRefresh: () => void
+    onDeleteProject: (id: string) => void
     pendingProposals: number
 }
 
@@ -40,6 +46,7 @@ const statusDot: Record<string, string> = {
 }
 
 export default function Sidebar(p: Props) {
+    const [deleteTarget, setDeleteTarget] = useState<Project | null>(null)
     return <div className="flex h-full w-full shrink-0 flex-col border-r border-line bg-panel text-sm lg:w-64">
         <div className="flex items-center gap-3 px-5 pb-4 pt-5">
             <div className="grid size-9 place-items-center rounded-[11px] bg-gradient-to-br from-primary/80 to-primary text-primary-foreground shadow-[0_7px_20px_rgba(105,88,255,.28)]">
@@ -86,6 +93,12 @@ export default function Sidebar(p: Props) {
                         <DropdownMenuItem onClick={p.onNewProject}>
                             <Plus size={14}/>创建新小说
                         </DropdownMenuItem>
+                        {p.project && <>
+                            <DropdownMenuSeparator/>
+                            <DropdownMenuItem variant="destructive" onClick={() => setDeleteTarget(p.project)}>
+                                <Trash2 size={14}/>删除当前小说
+                            </DropdownMenuItem>
+                        </>}
                     </DropdownMenuContent>
                 </DropdownMenu>
             </div>
@@ -155,5 +168,23 @@ export default function Sidebar(p: Props) {
                 </Button>
             </div>
         </div>
+
+        <AlertDialog open={!!deleteTarget} onOpenChange={open => !open && setDeleteTarget(null)}>
+            <AlertDialogContent>
+                <AlertDialogHeader>
+                    <AlertDialogTitle>删除《{deleteTarget?.title}》？</AlertDialogTitle>
+                    <AlertDialogDescription>
+                        将永久删除这本小说及其所有章节、人物、记忆和本地文件，无法恢复。
+                    </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                    <AlertDialogCancel>取消</AlertDialogCancel>
+                    <AlertDialogAction variant="destructive"
+                                       onClick={() => deleteTarget && p.onDeleteProject(deleteTarget.id)}>
+                        删除
+                    </AlertDialogAction>
+                </AlertDialogFooter>
+            </AlertDialogContent>
+        </AlertDialog>
     </div>
 }

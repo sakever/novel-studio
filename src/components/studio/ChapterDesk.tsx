@@ -23,6 +23,7 @@ type Props = {
     onDraft: () => void;
     onReview: () => void;
     onExtract: () => void;
+    onFill: () => void;
     onNext: () => void;
     proposals: ReactNode[];
 }
@@ -48,6 +49,7 @@ export default function ChapterDesk(p: Props) {
     const preview = p.preview?.chapterId === chapter.id ? p.preview : null
     const completeOutline = !outline || [outline.goal, ...outline.beats, outline.ending].every(part => part.trim())
     const bodyWords = chapter.body.replace(/\s/g, '').length
+    const hasPlaceholder = /\{[\s\S]*?\}/.test(chapter.body)
     const wordCount = formatNumber(bodyWords)
     const minutes = Math.max(1, Math.round(bodyWords / 300))
     return <section
@@ -213,6 +215,9 @@ export default function ChapterDesk(p: Props) {
                     </Button>
                 </>}
                 {tab === 'body' && <>
+                    <Button variant="outline" size="sm" onClick={p.onFill} disabled={!!busy || confirmed || !hasPlaceholder}>
+                        <WandSparkles size={15}/>填充 {'{}'} 片段
+                    </Button>
                     <Button variant="outline" size="sm" onClick={p.onReview} disabled={!!busy || !chapter.body.trim()}>
                         <ClipboardCheck size={15}/>审查本章
                     </Button>

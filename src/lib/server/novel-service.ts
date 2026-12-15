@@ -1,5 +1,5 @@
 import {createHash, randomUUID} from 'node:crypto'
-import {existsSync, readFileSync, mkdirSync, writeFileSync, readdirSync, unlinkSync} from 'node:fs'
+import {existsSync, readFileSync, mkdirSync, writeFileSync, readdirSync, unlinkSync, rmSync} from 'node:fs'
 import path from 'node:path'
 import {DATA_DIR, PROJECTS_DIR, all, one, run, transaction, type SqlRow} from './db'
 
@@ -317,7 +317,7 @@ function searchChapterRows(projectId: string, query: string, beforeNumber?: numb
     }
 }
 
-function buildContext(projectId: string, currentChapterId: string | null, query = '') {
+function buildContext(projectId: string, currentChapterId: string | null, query = '', opts: {methodology?: boolean} = {}) {
     const project = projectById(projectId)
     const current = currentChapterId ? one('SELECT * FROM chapters WHERE id=? AND project_id=?', currentChapterId, projectId) : undefined
     const before = current?.number ?? 1e9
@@ -366,7 +366,7 @@ function buildContext(projectId: string, currentChapterId: string | null, query 
         section('故事简介', project.premise),
         section('已批准世界观', String(project.world_bible || '').slice(0, 14000)),
         section('文风要求', String(project.style_guide || '').slice(0, 6000)),
-        section('创作方法论参考（通用 + 当前题材）', methodologyContext(projectId, project.genre)),
+        ...(opts.methodology ? [section('创作方法论参考（通用 + 当前题材）', methodologyContext(projectId, project.genre))] : []),
         section('当前全书/卷纲', String(project.story_outline || '').slice(0, 7000)),
         section('人物档案（当前章前状态）', characters.map(row => {
             const [status, state] = stateBefore(row, 'character', before)
@@ -388,15 +388,18 @@ function buildContext(projectId: string, currentChapterId: string | null, query 
 }
 
 // ---------- Prompt contracts (kept in sync with the original FastAPI implementation) ----------
-const SYSTEM_AUTHOR = `你是一位专业的中文长篇网络小说作者，与人类作者协作。你的职责是把作者的剧情意图写成有画面感、有人物行动、有情绪推进的小说正文。\n必须遵守：\n1. 以用户章纲和已批准设定为最高事实依据；不得擅自改写人物生死、能力边界、物品归属、时间线和人物已知信息。\n2. 不要把章纲扩写成流水账。场景必须有目标、阻碍、行动、反馈；对话要体现人物差异和关系张力。\n3. 情绪应通过行为、细节、选择和对话呈现，避免连续解释情绪或堆砌形容词。\n4. 不为凑字数重复信息，不使用机械的“首先/其次/最后”叙述，不用旁白替读者解释显而易见的内容。\n5. 结尾应推动下一章，可以是新问题、局势变化、选择、危机或信息揭示；不要为了钩子强行制造无逻辑反转。\n6. 如果上下文与章纲冲突，优先标注冲突并按已批准设定写作，不要自行发明补丁。\n7. 只输出小说正文，不要输出写作过程、标题说明或自我评价。`
+const SYSTEM_AUTHOR = `你是一位专业的中文长篇网络小说作者，与人类作者协作。你的职责是把作者的剧情意图写成有画面感、有人物行动、有情绪推进的小说正文。\n必须遵守：\n1. 以用户章纲和已批准设定为最高事实依据；不得擅自改写人物生死、能力边界、物品归属、时间线和人物已知信息。\n2. 不要把章纲扩写成流水账。场景必须有目标、阻碍、行动、反馈；对话要体现人物差异和关系张力。\n3. 情绪应通过行为、细节、选择和对话呈现，避免连续解释情绪或堆砌形容词。\n4. 不为凑字数重复信息，不使用机械的“首先/其次/最后”叙述，不用旁白替读者解释显而易见的内容。\n5. 结尾应推动下一章，可以是新问题、局势变化、选择、危机或信息揭示；不要为了钩子强行制造无逻辑反转。\n6. 如果上下文与章纲冲突，优先标注冲突并按已批准设定写作，不要自行发明补丁。\n7. 只输出小说正文，不要输出写作过程、标题说明或自我评价。\n8. 网文的精髓是芸芸众生皆为主角，万物皆有背景，让读者感受到一个鲜活的世界。所以在引入新角色时可以介绍一下他的外观和背景，他要做什么事情时可以说一下他的动机，新地点可以介绍一下历史，新物品可以介绍外观、功效等等，以此类推...`
 const SYSTEM_PLANNER = '你是中文长篇网文的剧情主编。围绕全书主线、人物动机和已有伏笔设计简短、可执行的章纲。每个节拍要有明确的因果。不要擅自推翻已批准事实。只输出符合要求的 JSON 对象。'
 const SYSTEM_EDITOR = '你是严格但尊重作者意图的中文网文责任编辑。请检查正文：剧情逻辑、人物动机、视角稳定、时间和空间衔接、设定冲突、情绪曲线、节奏、重复表达、对白区分度、章节钩子。区分确定错误、潜在风险和纯审美建议。不要把个人偏好说成客观错误。输出问题清单、优先级、定位依据和可执行修改建议；不要直接改写整章。'
 const SYSTEM_MEMORY = '你是小说记忆管理员。你只负责从已完成章节中提取可追溯事实，不负责创造新剧情。摘要要压缩但保留因果、人物选择、重要信息和伏笔。事件必须是正文明确发生的事情；推测、计划、梦境、假设不能当作现实事实。状态变化只记录有明确依据的 before/after；无法确定时写入 notes，不要猜。角色死亡等重大事实必须给出正文证据描述。输出符合提供的 JSON Schema。'
 const SYSTEM_CHARACTER = '你是中文长篇小说的配角设计师。请根据世界观、故事简介和作者要求，设计一个能推动主线剧情的配角。必须遵守：新配角不得与已有人物重名，也不得职能高度重复；档案必须与世界观力量体系、社会结构一致；current_state 使用中文键名；只输出 JSON。'
+const SYSTEM_FILL = '你是中文长篇网文作者，负责在作者已写好的正文中补写作者用花括号标注出的片段。你必须：\n1. 严格按花括号内写明的写作要求补写，不要擅自改动作者已写好的前后文。\n2. 补写内容要与上下文的人物、动机、空间位置、情绪自然衔接，延续既有文风与视角。\n3. 只输出补写出的正文片段本身，不要输出花括号，不要重复作者已写好的前后文，不要加任何说明、标题或自我评价。\n4. 篇幅以能自然完成该片段、推动当下场景为准，不注水。'
 const outlinePrompt = (context: string, chapter: SqlRow, instruction: string) => `请为第 ${chapter.number} 章设计短章纲。\n章节暂定标题：${chapter.title}\n作者补充意图：${instruction || '无'}\n\n【动态上下文】\n${context}\n\n只输出一个 JSON 对象：\n{"goal":"一句话说清本章目标","beats":["关键行动与结果","阻力与选择","转折或信息增量"],"ending":"一句话写明本章收束或留给下一章的钩子"}\n写 3–5 个有因果关系的情节节拍。每个字段或节拍尽量少于 60 字，不能超过 120 字，不要写成正文。`
 const draftPrompt = (context: string, chapter: SqlRow, instruction: string, targetWords: number) => `请创作第 ${chapter.number} 章正文。\n章节标题：${chapter.title}\n目标篇幅：约 ${targetWords} 个中文字符（允许为质量服务而合理浮动，不要注水）。\n额外要求：${instruction || '无'}\n\n【本章章纲】\n${chapter.outline}\n\n【已批准的小说上下文】\n${context}\n\n写作时先在内部检查人物动机、空间位置、人物所知和物品归属，然后直接输出正文。禁止擅自把待定设定写成既定事实。`
 const reviewPrompt = (context: string, chapter: SqlRow) => `请审查第 ${chapter.number} 章《${chapter.title}》。\n\n【已批准上下文】\n${context}\n\n【章纲】\n${chapter.outline}\n\n【正文】\n${chapter.body}\n\n请按“阻断级错误 / 高优先级问题 / 中优先级建议 / 文学表达建议”分层输出。每项尽量引用短句或描述具体段落位置，并说明为什么是问题、建议如何处理。尤其检查死人复活、物品凭空出现、人物越权知情、移动/时间不可能、力量体系矛盾。对于需要语义判断的情况标注“需作者确认”。`
 const memoryPrompt = (context: string, chapter: SqlRow) => `从下面正文中提取正式记忆提案。章节：第 ${chapter.number} 章《${chapter.title}》。\n\n【历史上下文，仅用于判断前后变化】\n${context}\n\n【本章正文】\n${chapter.body}\n\n规则：summary 用 150–300 字概括本章因果和关键信息；events 只抽取正文明确发生的事件，subject_name 尽量使用已有正式名称；character_changes 和 entity_changes 只记录正文中明确发生的变化；knowledge_changes 必须写清楚“哪个人物知道了什么、从哪里得知”，不要把读者知道的信息误写成所有角色都知道；foreshadowings 记录确实新埋设、强化或回收的伏笔。对不确定内容写入 uncertainties。绝不能把章纲中计划但正文没有发生的事写入提案。\n\n输出必须是一个 JSON 对象，所有键名与字段名必须与下面契约完全一致：\n{"summary":"150–300 字本章摘要","story_time":"本章故事内时间","locations":["地点名"],"events":[{"event_type":"story_event","subject_name":"涉及的人物或实体名","description":"正文明确发生的事件","story_time":"","evidence":"正文依据"}],"character_changes":[{"name":"人物名","change_type":"变化类型","before":"变化前的值","after":"变化后的值","evidence":"正文依据"}],"entity_changes":[{"entity_type":"item/location/faction/skill","name":"实体名","change_type":"变化类型","before":"","after":"","evidence":""}],"foreshadowings":[{"label":"伏笔短标签","description":"伏笔内容与回收预期","change":"introduced/strengthened/paid_off","evidence":""}],"knowledge_changes":[{"character_name":"得知信息的人物","fact":"得知的具体事实","source":"信息来源","certainty":"confirmed"}],"emotional_beats":["情绪节拍描述"],"uncertainties":["不确定事项"]}\n数组可以为空，但以上键必须齐全，所有取值均为字符串，不要输出 null。只输出 JSON。`
+
+const fillPrompt = (context: string, body: string, instruction: string) => `下面是作者已经写好的章节正文，其中用一对花括号 { } 括起来的是需要你补写的片段，花括号内是该片段的写作要求。\n\n【片段写作要求】\n${instruction}\n\n【已批准的小说上下文】\n${context || '（暂无，请仅依据正文前后文补写）'}\n\n【作者已写好的正文（含 {} 占位）】\n${body}\n\n请补写花括号标注的那一段，并只输出补写出来的正文文字。`
 
 function checkConsistency(projectId: string, chapter: SqlRow) {
     const warnings: SqlRow[] = []
@@ -607,6 +610,17 @@ export async function dispatchApi(method: string, segments: string[], body: any 
             saveProjectFiles(project)
             return project
         }
+        if (segments.length === 2 && verb === 'DELETE') {
+            const project = projectById(projectId)
+            const dir = safeProjectDir(projectId)
+            run('DELETE FROM chapter_fts WHERE project_id=?', projectId)
+            run('DELETE FROM projects WHERE id=?', projectId)
+            try {
+                rmSync(dir, {recursive: true, force: true})
+            } catch { /* 磁盘清理尽力而为 */
+            }
+            return {deleted: true, id: projectId}
+        }
         if (segments[2] === 'chapters' && segments.length === 3 && verb === 'GET') {
             projectById(projectId)
             return all('SELECT * FROM chapters WHERE project_id=? ORDER BY number', projectId)
@@ -682,7 +696,7 @@ export async function dispatchApi(method: string, segments: string[], body: any 
             }
             if (action === 'generate-draft' && verb === 'POST') {
                 if (!String(chapter.outline || '').trim()) fail('请先填写或生成章节纲要', 400)
-                const context = isDemo ? '' : buildContext(projectId, chapterId, `${chapter.title} ${chapter.outline}`)
+                const context = isDemo ? '' : buildContext(projectId, chapterId, `${chapter.title} ${chapter.outline}`, {methodology: true})
                 const targetWords = Math.max(300, Math.min(10000, Number(body.target_words || 2500)))
                 const text = isDemo ? demoDraft(chapter) : await llmGenerate(SYSTEM_AUTHOR, draftPrompt(context, chapter, requireString(body.instruction), targetWords), {
                     temperature: 0.9,
@@ -695,6 +709,26 @@ export async function dispatchApi(method: string, segments: string[], body: any 
                     model: isDemo ? 'demo' : LLM_MODEL,
                     source_revision: chapter.updated_at
                 }
+            }
+            if (action === 'draft-prompt' && verb === 'POST') {
+                // 预览正文生成的完整入参（system + user）。始终使用真实上下文（与是否配置 API 无关），
+                // 便于未配置 API 的作者复制到网页版 AI 中使用，同时可核对方法论是否生效。
+                const targetWords = Math.max(300, Math.min(10000, Number(body.target_words || 2500)))
+                const context = project.is_demo ? '' : buildContext(projectId, chapterId, `${chapter.title} ${chapter.outline}`, {methodology: true})
+                const prompt = draftPrompt(context, chapter, requireString(body.instruction), targetWords)
+                return {system: SYSTEM_AUTHOR, user: prompt, model: LLM_MODEL || '未配置模型', llm_configured: LLM_ENABLED}
+            }
+            if (action === 'fill-fragment' && verb === 'POST') {
+                const bodyText = requireString(body.body).trim()
+                if (!bodyText) fail('正文为空，无法填充片段', 400)
+                const match = bodyText.match(/\{([\s\S]*?)\}/)
+                if (!match || !match[1].trim()) fail('正文中没有用 {} 标注的待补写片段，请先写入一段形如 {写作要求} 的占位。', 400)
+                const instruction = match[1].trim()
+                const context = isDemo ? '' : buildContext(projectId, chapterId, `${chapter.title} ${chapter.outline}`, {methodology: true})
+                const text = isDemo
+                    ? '【演示片段】这里将按花括号内的写作要求补写一段与上下文自然衔接的正文。配置模型 API 后可生成针对性内容。'
+                    : await llmGenerate(SYSTEM_FILL, fillPrompt(context, bodyText, instruction), {temperature: 0.9, maxTokens: 4000})
+                return {fragment: text, instruction, is_demo: isDemo, source_revision: chapter.updated_at}
             }
             if (action === 'review' && verb === 'POST') {
                 if (!String(chapter.body || '').trim()) fail('章节正文为空', 400)
@@ -1030,9 +1064,15 @@ function updateKnowledge(projectId: string, id: string, body: any) {
 
 function deleteMemoryRow(projectId: string, id: string, table: 'events' | 'foreshadowings' | 'knowledge_changes') {
     projectById(projectId)
-    const row = one(`SELECT 1 FROM ${table} WHERE id=? AND project_id=?`, id, projectId)
+    const row = one(`SELECT 1
+                     FROM ${table}
+                     WHERE id = ?
+                       AND project_id = ?`, id, projectId)
     if (!row) fail('记录不存在', 404)
-    run(`DELETE FROM ${table} WHERE id=? AND project_id=?`, id, projectId)
+    run(`DELETE
+         FROM ${table}
+         WHERE id = ?
+           AND project_id = ?`, id, projectId)
     return {deleted: true, id}
 }
 
@@ -1115,7 +1155,7 @@ export async function createDraftStream(projectId: string, chapterId: string, bo
     const chapter = chapterById(projectId, chapterId)
     if (!String(chapter.outline || '').trim()) fail('请先填写或生成章节纲要', 400)
     const isDemo = Boolean(project.is_demo) || !LLM_ENABLED
-    const context = isDemo ? '' : buildContext(projectId, chapterId, `${chapter.title} ${chapter.outline}`)
+    const context = isDemo ? '' : buildContext(projectId, chapterId, `${chapter.title} ${chapter.outline}`, {methodology: true})
     const targetWords = Math.max(300, Math.min(10000, Number(body.target_words || 2500)))
     const prompt = draftPrompt(context, chapter, requireString(body.instruction), targetWords)
     const encoder = new TextEncoder()

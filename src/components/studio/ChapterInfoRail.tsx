@@ -1,7 +1,9 @@
-import {BookOpen, ClipboardCheck, Sparkles, WandSparkles} from 'lucide-react'
+import {BookOpen, Check, ClipboardCheck, Copy, Sparkles, WandSparkles} from 'lucide-react'
 import {Button} from '@/components/ui/button'
 import {formatDateTime, formatNumber, parseOutline} from '@/lib/utils'
 import type {Chapter, Project} from '@/lib/types'
+
+type FillResult = {fragment: string; instruction: string}
 
 type Props = {
     chapter: Chapter;
@@ -13,6 +15,11 @@ type Props = {
     onDraft: () => void;
     onReview: () => void;
     onExtract: () => void;
+    onViewPrompt: () => void;
+    onFill: () => void;
+    fillResult: FillResult | null;
+    onApplyFill: () => void;
+    onCopyFill: () => void;
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -32,6 +39,7 @@ export default function ChapterInfoRail(p: Props) {
     const memoryState = confirmed ? '已确认记忆' : p.pendingCount > 0 ? '待审核记忆' : '未提取'
     const hasBody = !!chapter.body.trim()
     const hasOutline = !!chapter.outline.trim()
+    const hasPlaceholder = /\{[\s\S]*?\}/.test(chapter.body)
     return <div className="space-y-4">
         <section className={railCard}>
             <h2 className="mb-3 flex items-center gap-2 border-b border-line pb-3 text-sm font-bold">
@@ -91,10 +99,40 @@ export default function ChapterInfoRail(p: Props) {
                         disabled={!!busy || confirmed || !hasBody} onClick={p.onExtract}>
                     提取记忆
                 </Button>
+                <Button variant="outline" size="sm" className="w-full justify-center"
+                        disabled={!!busy || !hasOutline} onClick={p.onViewPrompt}>
+                    <ClipboardCheck size={15}/>查看生成入参
+                </Button>
+                <Button variant="outline" size="sm" className="w-full justify-center"
+                        disabled={!!busy || confirmed || !hasPlaceholder} onClick={p.onFill}>
+                    <WandSparkles size={15}/>填充 {'{}'} 片段
+                </Button>
             </div>
             <p className="mt-4 border-t border-line pt-3 text-[11px] leading-relaxed text-muted-foreground">
-                基于当前章节、人物状态和已确认设定生成建议。生成结果需「采用并保存」后才会写入正文。
+                生成结果需「采用并保存」后才会写入正文；入参预览可核对方法论是否生效。
             </p>
         </section>
+
+        {p.fillResult && (
+            <section className={railCard}>
+                <h2 className="mb-3 flex items-center justify-between gap-2 border-b border-line pb-3 text-sm font-bold">
+                    <span className="flex items-center gap-2"><WandSparkles size={15} className="text-primary"/>片段补写</span>
+                    <span className="text-[11px] font-normal text-muted-foreground">填入正文</span>
+                </h2>
+                <p className="mb-2 text-[11px] leading-relaxed text-muted-foreground">
+                    写作要求：{p.fillResult.instruction}
+                </p>
+                <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-panel-raised px-3 py-2.5 font-serif text-[13px] leading-relaxed">{p.fillResult.fragment}</pre>
+                <div className="mt-3 flex gap-2">
+                    <Button size="sm" className="flex-1" disabled={!!busy} onClick={p.onApplyFill}>
+                        <Check size={15}/>回填到正文
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={p.onCopyFill}>
+                        <Copy size={14}/>复制
+                    </Button>
+                </div>
+                <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">回填会替换正文中第一个 {'{}'} 占位；替换后记得保存（Ctrl+S）。</p>
+            </section>
+        )}
     </div>
 }

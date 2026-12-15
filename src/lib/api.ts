@@ -38,6 +38,8 @@ export const api = {
         request<Project>(`/projects/${id}`, {method: 'PATCH', body: JSON.stringify(patch)}),
     createProject: (form: Partial<Project>) =>
         request<Project>('/projects', {method: 'POST', body: JSON.stringify(form)}),
+    deleteProject: (id: string) =>
+        request<{deleted: boolean}>(`/projects/${id}`, {method: 'DELETE'}),
     openDemo: () => request<Project>('/demo', {method: 'POST'}),
     getChapters: (id: string) => request<Chapter[]>(`/projects/${id}/chapters`),
     createChapter: (projectId: string, title: string) =>
@@ -54,6 +56,14 @@ export const api = {
     review: (projectId: string, chapterId: string) =>
         request<{ review: string; warnings: any[]; is_demo: boolean }>(
             `/projects/${projectId}/chapters/${chapterId}/review`, {method: 'POST'}),
+    draftPrompt: (projectId: string, chapterId: string, payload: { instruction?: string; target_words?: number }) =>
+        request<{ system: string; user: string; model: string; llm_configured: boolean }>(
+            `/projects/${projectId}/chapters/${chapterId}/draft-prompt`,
+            {method: 'POST', body: JSON.stringify(payload)}),
+    fillFragment: (projectId: string, chapterId: string, payload: { body: string }) =>
+        request<{ fragment: string; instruction: string; is_demo: boolean; source_revision: string }>(
+            `/projects/${projectId}/chapters/${chapterId}/fill-fragment`,
+            {method: 'POST', body: JSON.stringify(payload)}),
     extractMemory: (projectId: string, chapterId: string) =>
         request<{ id: string; payload: any; is_demo: boolean }>(
             `/projects/${projectId}/chapters/${chapterId}/extract-memory`, {method: 'POST'}),

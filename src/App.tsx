@@ -23,6 +23,7 @@ import CharacterModal, {EMPTY_CHARACTER_FORM, type CharacterForm} from '@/compon
 import EntityModal, {EMPTY_ENTITY_FORM, type EntityForm} from '@/components/modals/EntityModal'
 import GenerateCharacterModal from '@/components/modals/GenerateCharacterModal'
 import ReviewModal from '@/components/modals/ReviewModal'
+import PromptModal from '@/components/modals/PromptModal'
 import InputModal, {type InputModalState} from '@/components/modals/InputModal'
 import DirtyNavDialog from '@/components/modals/DirtyNavDialog'
 import ConflictDialog, {type ConflictInfo} from '@/components/modals/ConflictDialog'
@@ -62,6 +63,8 @@ function App() {
     const [inputModal, setInputModal] = useState<InputModalState | null>(null)
     const [genInstruction, setGenInstruction] = useState('')
     const [conflict, setConflict] = useState<ConflictInfo | null>(null)
+    const [promptPreview, setPromptPreview] = useState<{system: string; user: string; model: string} | null>(null)
+    const [fillResult, setFillResult] = useState<{fragment: string; instruction: string} | null>(null)
 
     const loadProjects = useCallback(async (preferredId?: string) => {
         const [p, h] = await Promise.all([api.listProjects(), api.health()])
@@ -294,6 +297,43 @@ function App() {
         setActiveEditor('memory')
     })
 
+    // ---------- 入参预览 / 片段填充 ----------
+    const viewPrompt = () => run('prompt', async () => {
+        if (!project || !chapter) return
+        await saveChapter()
+        const result = await api.draftPrompt(project.id, chapter.id, {target_words: 2500})
+        setPromptPreview(result)
+    })
+
+    const fillFragment = () => run('fill', async () => {
+        if (!project || !chapter) return
+        await saveChapter()
+        const result = await api.fillFragment(project.id, chapter.id, {body: chapter.body})
+        setFillResult(result)
+        setActiveEditor('body')
+    })
+
+    const applyFill = () => {
+        if (!chapter || !fillResult) return
+        const next = chapter.body.replace(/\{[\s\S]*?\}/, fillResult.fragment)
+        setChapter({...chapter, body: next})
+        setFillResult(null)
+        flash('片段已回填到正文，记得保存（Ctrl+S）')
+    }
+
+    const copyFill = async () => {
+        if (!fillResult) return
+        await navigator.clipboard.writeText(fillResult.fragment)
+        flash('片段已复制')
+    }
+
+    const deleteProject = (id: string) => run('delete-project', async () => {
+        await api.deleteProject(id)
+        setProject(null); setOriginalProject(null); setChapters([]); setChapter(null); setMemory(null); setProposals([])
+        await loadProjects()
+        flash('小说已删除')
+    })
+
     const approveProposal = (id: string) => run(`approve-${id}`, async () => {
         if (!project) return
         try {
@@ -489,6 +529,7 @@ function App() {
         onChooseChapter: chooseChapter,
         onNewChapter: openChapterModal,
         onRefresh: () => project && navigate(() => loadProject(project.id)),
+        onDeleteProject: deleteProject,
     }
 
     return <TooltipProvider delayDuration={300}>
@@ -536,6 +577,7 @@ function App() {
                                                  onPreview={setPreview} onSave={saveAndFlash} onAdopt={adoptPreview}
                                                  onStop={() => stream.current?.abort()} onOutline={openOutlineModal}
                                                  onDraft={generateDraft} onReview={review} onExtract={extractMemory}
+                                                 onFill={fillFragment}
                                                  proposals={pendingProposals.filter(p => p.chapter_id === chapter.id).map(proposalCard)}
                                                  onNext={() => {
                                                      const next = chapters.find(c => c.number > chapter.number)
@@ -556,7 +598,10 @@ function App() {
                                                              pendingCount={pendingProposals.filter(p => p.chapter_id === chapter.id).length}
                                                              onOutline={openOutlineModal}
                                                              onDraft={generateDraft} onReview={review}
-                                                             onExtract={extractMemory}/>}
+                                                             onExtract={extractMemory}
+                                                             onViewPrompt={viewPrompt} onFill={fillFragment}
+                                                             fillResult={fillResult}
+                                                             onApplyFill={applyFill} onCopyFill={copyFill}/>}
                                 <SearchRail busy={busy} onSearch={onSearch}
                                             onChoose={id => {
                                                 const found = chapters.find(c => c.id === id)
@@ -639,6 +684,9 @@ function App() {
                                 onInstruction={setGenInstruction} onCancel={() => setModal(null)}
                                 onSubmit={generateCharacter}/>
         <ReviewModal open={modal === 'review'} reviewText={reviewText} onCancel={() => setModal(null)}/>
+        <PromptModal open={!!promptPreview} model={promptPreview?.model || ''}
+                     system={promptPreview?.system || ''} user={promptPreview?.user || ''}
+                     onCancel={() => setPromptPreview(null)}/>
         <InputModal state={inputModal} busy={busy}
                     onValue={value => setInputModal(current => current && {...current, value})}
                     onCancel={() => setInputModal(null)} onSubmit={submitInputModal}/>

@@ -75,11 +75,9 @@ export type Methodology = {
     category: string;
     genres: string[];
     summary: string;
-    status: string;
     source_note: string;
     content: string;
-    default_enabled?: boolean;
-    enabled?: boolean;
-    enabled_override?: boolean | null;
-    overridden?: boolean
+    enabled: boolean;
+    is_builtin: boolean;
+    sort_order?: number
 }

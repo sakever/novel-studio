@@ -25,7 +25,7 @@ function SectionHeading({icon: Icon, title, hint}: { icon: typeof Globe2; title:
 
 export default function WorldView(p: Props) {
     const set = (patch: Partial<Project>) => p.onEdit(patch)
-    return <div className="mx-auto max-w-3xl px-4 py-6">
+    return <div className="mx-auto max-w-5xl px-4 py-6">
         <div className="mb-6 flex items-end justify-between gap-4">
             <div>
                 <div className="text-[11px] tracking-widest text-muted-foreground">WORLD BIBLE</div>

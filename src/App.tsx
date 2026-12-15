@@ -632,7 +632,7 @@ function App() {
                             {pendingProposals.map(proposalCard)}
                         </MemoryView>
                     )}
-                    {view === 'methodology' && <MethodologyLibrary projectId={project.id}/>}
+                    {view === 'methodology' && <MethodologyLibrary/>}
                 </>}
             </main>
         </div>

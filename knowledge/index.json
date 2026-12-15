@@ -68,15 +68,5 @@
     "status": "framework-draft",
     "source_note": "面向男频长篇的创作建议，可按作品调整。平台官方规则请查阅平台原文。",
     "file": "methods/male-fiction-checklist.md"
-  },
-  {
-    "id": "platform-research-checklist",
-    "title": "平台规则调研清单（待核实）",
-    "category": "平台研究",
-    "genres": ["*"],
-    "summary": "记录番茄等平台的投稿要求、内容治理、更新与签约规则及来源日期。",
-    "status": "research-required",
-    "source_note": "此项刻意不预置未经核实的政策结论；每条规则必须附官方来源与更新时间。",
-    "file": "methods/platform-research-checklist.md"
   }
 ]

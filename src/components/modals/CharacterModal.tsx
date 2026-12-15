@@ -32,12 +32,12 @@ type Props = {
 
 export default function CharacterModal(p: Props) {
     return <Dialog open={p.open} onOpenChange={open => !open && p.onCancel()}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="sm:max-w-2xl">
             <DialogHeader>
                 <span className="text-[11px] tracking-widest text-muted-foreground">CHARACTER DOSSIER</span>
                 <DialogTitle className="font-serif">{p.form.id ? '编辑人物' : '新增人物'}</DialogTitle>
             </DialogHeader>
-            <div className="space-y-4">
+            <div className="max-h-[65vh] space-y-4 overflow-y-auto pr-1">
                 <label className="block space-y-1.5">
                     <span className="text-xs font-medium text-muted-foreground">人物姓名</span>
                     <input autoFocus value={p.form.name} className={fieldClass} onChange={e => p.onForm({name: e.target.value})}
@@ -52,17 +52,6 @@ export default function CharacterModal(p: Props) {
                     <textarea rows={4} value={p.form.profile} className={proseFieldClass}
                               onChange={e => p.onForm({profile: e.target.value})}
                               placeholder="外在特征、性格、目标、秘密、与主角的关系……"/>
-                </label>
-                <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-muted-foreground">生死状态</span>
-                    <select value={p.form.status} className={fieldClass} onChange={e => p.onForm({status: e.target.value})}>
-                        <option value="alive">存活</option>
-                        <option value="dead">死亡</option>
-                        <option value="unknown">未知</option>
-                    </select>
-                    <small className="block text-xs text-muted-foreground">
-                        人物是否在世；批准的记忆提案检测到死亡事件时会自动同步为「死亡」。
-                    </small>
                 </label>
                 <div className="space-y-1.5">
                     <span className="text-xs font-medium text-muted-foreground">当前状态</span>

@@ -83,7 +83,7 @@ function saveChapterFile(projectId: string, chapter: SqlRow) {
     return target
 }
 
-// ---------- Built-in methodology knowledge base ----------
+// ---------- Methodology knowledge base (global, stored in DB) ----------
 function readMethodologyIndex(): SqlRow[] {
     const indexPath = path.join(ROOT, 'knowledge', 'index.json')
     if (!existsSync(indexPath)) return []
@@ -100,34 +100,27 @@ function readMethodologyIndex(): SqlRow[] {
     }
 }
 
-function defaultEnabled(entry: SqlRow, genre: string) {
-    const tags = entry.genres || []
-    return tags.includes('*') || tags.some((tag: string) => genre.toLowerCase().includes(String(tag).toLowerCase()))
-}
-
-function methodologiesForProject(projectId: string, genre: string): SqlRow[] {
-    const overrides = new Map(all('SELECT method_id,title,content,enabled_override FROM project_methodology_overrides WHERE project_id=?', projectId)
-        .map(row => [row.method_id, row]))
-    return readMethodologyIndex().map(entry => {
-        const editable = entry.status !== 'research-required'
-        const override = editable ? overrides.get(entry.id) : undefined
-        const enabledDefault = editable && defaultEnabled(entry, genre)
-        return {
-            ...entry,
-            title: override?.title ?? entry.title,
-            content: override?.content ?? entry.content,
-            editable,
-            default_enabled: enabledDefault,
-            enabled: override?.enabled_override == null ? enabledDefault : Boolean(override.enabled_override),
-            enabled_override: override?.enabled_override == null ? null : Boolean(override.enabled_override),
-            overridden: Boolean(override && (override.title != null || override.content != null || override.enabled_override != null)),
-        }
+function seedMethodologies() {
+    if (one('SELECT COUNT(*) AS n FROM methodologies')?.n > 0) return
+    const timestamp = now()
+    readMethodologyIndex().forEach((entry, index) => {
+        run(`INSERT INTO methodologies(id,title,category,genres_json,summary,source_note,content,enabled,is_builtin,sort_order,created_at,updated_at)
+             VALUES(?,?,?,?,?,?,?,1,1,?,?,?)`,
+            entry.id, entry.title, entry.category || '通用方法', json(entry.genres || []), entry.summary || '',
+            entry.source_note || '', entry.content || '', index, timestamp, timestamp)
     })
 }
 
-function methodologyContext(projectId: string, genre: string, limit = 6500) {
-    const chunks = methodologiesForProject(projectId, genre)
-        .filter(item => item.status !== 'research-required' && item.enabled && String(item.content).trim())
+function listMethodologies(): SqlRow[] {
+    seedMethodologies()
+    return all('SELECT * FROM methodologies ORDER BY sort_order, created_at').map(row => ({
+        ...row, genres: fromJson(row.genres_json, []), enabled: Boolean(row.enabled), is_builtin: Boolean(row.is_builtin),
+    }))
+}
+
+function methodologyContext(limit = 6500) {
+    seedMethodologies()
+    const chunks = all(`SELECT title, content FROM methodologies WHERE enabled=1 AND content<>'' ORDER BY sort_order, created_at`)
         .map(item => `### ${item.title}\n${String(item.content).trim()}`)
     if (!chunks.length || limit <= 0) return ''
     const budget = limit - 2 * (chunks.length - 1)
@@ -366,7 +359,7 @@ function buildContext(projectId: string, currentChapterId: string | null, query 
         section('故事简介', project.premise),
         section('已批准世界观', String(project.world_bible || '').slice(0, 14000)),
         section('文风要求', String(project.style_guide || '').slice(0, 6000)),
-        ...(opts.methodology ? [section('创作方法论参考（通用 + 当前题材）', methodologyContext(projectId, project.genre))] : []),
+        ...(opts.methodology ? [section('创作方法论参考', methodologyContext())] : []),
         section('当前全书/卷纲', String(project.story_outline || '').slice(0, 7000)),
         section('人物档案（当前章前状态）', characters.map(row => {
             const [status, state] = stateBefore(row, 'character', before)
@@ -541,12 +534,45 @@ export async function dispatchApi(method: string, segments: string[], body: any 
         })
         return {status: 'ok', model: LLM_MODEL, reply}
     }
-    if (route === 'knowledge/methodologies' && verb === 'GET') return readMethodologyIndex()
-    if (route.startsWith('knowledge/methodologies/') && verb === 'GET') {
-        const id = segments[2]
-        const item = readMethodologyIndex().find(entry => entry.id === id)
-        if (!item) fail('方法论条目不存在', 404)
-        return item
+    if (route === 'methodologies' && verb === 'GET') return listMethodologies()
+    if (route === 'methodologies' && verb === 'POST') {
+        const title = requireString(body.title).trim()
+        if (!title || title.length > 120) fail('方法论标题不能为空且不能超过 120 个字符')
+        const content = requireString(body.content).trim()
+        if (!content || content.length > 12000) fail('创作指导不能为空且不能超过 12000 个字符')
+        const genres = Array.isArray(body.genres) ? body.genres.map((g: any) => String(g).trim()).filter(Boolean) : []
+        const id = makeId('meth'), timestamp = now()
+        const nextOrder = (one('SELECT COALESCE(MAX(sort_order), -1) AS m FROM methodologies')?.m ?? -1) + 1
+        run(`INSERT INTO methodologies(id,title,category,genres_json,summary,source_note,content,enabled,is_builtin,sort_order,created_at,updated_at)
+             VALUES(?,?,?,?,?,?,?,?,0,?,?,?)`,
+            id, title, String(body.category || '自定义方法').trim(), json(genres), String(body.summary || '').trim(),
+            String(body.source_note || '').trim(), content, body.enabled == null ? 1 : Number(Boolean(body.enabled)), nextOrder, timestamp, timestamp)
+        return listMethodologies().find(item => item.id === id)
+    }
+    if (segments[0] === 'methodologies' && segments[1] && segments.length === 2 && verb === 'PATCH') {
+        const existing = one('SELECT * FROM methodologies WHERE id=?', segments[1])
+        if (!existing) fail('方法论条目不存在', 404)
+        if (body.title != null && (!String(body.title).trim() || String(body.title).length > 120)) fail('方法论标题不能为空且不能超过 120 个字符')
+        if (body.content != null && (!String(body.content).trim() || String(body.content).length > 12000)) fail('创作指导不能为空且不能超过 12000 个字符')
+        const updates: Record<string, any> = {}
+        for (const key of ['title', 'category', 'summary', 'source_note', 'content']) {
+            if (!Object.hasOwn(body, key)) continue
+            const value = body[key]
+            updates[key] = value == null ? '' : (key === 'content' ? value : String(value).trim())
+        }
+        if (Object.hasOwn(body, 'enabled')) updates.enabled = Number(Boolean(body.enabled))
+        if (Object.hasOwn(body, 'genres')) updates.genres_json = json(Array.isArray(body.genres) ? body.genres.map((g: any) => String(g).trim()).filter(Boolean) : [])
+        if (Object.keys(updates).length) {
+            const columns = Object.keys(updates).map(key => `${key}=?`).join(',')
+            run(`UPDATE methodologies SET ${columns}, updated_at=? WHERE id=?`, ...Object.values(updates), now(), segments[1])
+        }
+        return listMethodologies().find(item => item.id === segments[1])
+    }
+    if (segments[0] === 'methodologies' && segments[1] && segments.length === 2 && verb === 'DELETE') {
+        const existing = one('SELECT * FROM methodologies WHERE id=?', segments[1])
+        if (!existing) fail('方法论条目不存在', 404)
+        run('DELETE FROM methodologies WHERE id=?', segments[1])
+        return {deleted: true}
     }
     if (route === 'projects' && verb === 'GET') {
         return all(`SELECT p.*,
@@ -962,37 +988,6 @@ export async function dispatchApi(method: string, segments: string[], body: any 
             if (!tokens.length) fail('请输入至少两个字符的检索词', 400)
             const limit = Math.max(1, Math.min(30, Number(body.limit || 10)))
             return searchChapterRows(projectId, query, undefined, limit)
-        }
-        if (segments[2] === 'methodologies' && segments.length === 3 && verb === 'GET') {
-            const project = projectById(projectId)
-            return methodologiesForProject(projectId, project.genre)
-        }
-        if (segments[2] === 'methodologies' && segments[3] && segments.length === 4 && verb === 'PATCH') {
-            const project = projectById(projectId)
-            const entry = methodologiesForProject(projectId, project.genre).find(item => item.id === segments[3])
-            if (!entry) fail('方法论条目不存在', 404)
-            if (!entry.editable) fail('平台调研条目仅供查阅', 403)
-            if (body.title != null && (!String(body.title).trim() || String(body.title).length > 120)) fail('方法论标题不能为空且不能超过 120 个字符')
-            if (body.content != null && (!String(body.content).trim() || String(body.content).length > 12000)) fail('创作指导不能为空且不能超过 12000 个字符')
-            const fields = ['title', 'content', 'enabled_override'].filter(key => Object.hasOwn(body, key))
-            if (fields.some(key => key === 'enabled_override' && body[key] != null && typeof body[key] !== 'boolean')) fail('enabled_override 必须是布尔值或 null')
-            if (fields.length) {
-                const columns = fields.map(key => `${key}=excluded.${key}`).join(',')
-                run(`INSERT INTO project_methodology_overrides(project_id, method_id, ${fields.join(',')})
-                     VALUES (${Array(fields.length + 2).fill('?').join(',')}) ON CONFLICT(project_id,method_id) DO
-                        UPDATE
-                            SET ${columns}`,
-                    projectId, segments[3], ...fields.map(key => body[key] === null ? null : (key === 'enabled_override' ? Number(body[key]) : body[key])))
-            }
-            return methodologiesForProject(projectId, project.genre).find(item => item.id === segments[3])
-        }
-        if (segments[2] === 'methodologies' && segments[3] && segments.length === 4 && verb === 'DELETE') {
-            const project = projectById(projectId)
-            const entry = methodologiesForProject(projectId, project.genre).find(item => item.id === segments[3])
-            if (!entry) fail('方法论条目不存在', 404)
-            if (!entry.editable) fail('平台调研条目仅供查阅', 403)
-            run('DELETE FROM project_methodology_overrides WHERE project_id=? AND method_id=?', projectId, segments[3])
-            return methodologiesForProject(projectId, project.genre).find(item => item.id === segments[3])
         }
     }
     fail(`未找到 API：${verb} /api/${route}`, 404)

@@ -94,6 +94,13 @@ CREATE TABLE IF NOT EXISTS project_methodology_overrides (
   enabled_override INTEGER CHECK (enabled_override IN (0, 1)),
   PRIMARY KEY (project_id, method_id)
 );
+CREATE TABLE IF NOT EXISTS methodologies (
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL DEFAULT '',
+  genres_json TEXT NOT NULL DEFAULT '[]', summary TEXT NOT NULL DEFAULT '',
+  source_note TEXT NOT NULL DEFAULT '', content TEXT NOT NULL DEFAULT '',
+  enabled INTEGER NOT NULL DEFAULT 1, is_builtin INTEGER NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_proposals_approved_body
 ON memory_proposals(project_id, chapter_id)
 WHERE status='approved' AND body_fingerprint IS NOT NULL;

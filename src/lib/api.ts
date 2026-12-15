@@ -102,12 +102,13 @@ export const api = {
             : request(`/projects/${projectId}/entities`, {method: 'POST', body: JSON.stringify(payload)}),
     search: (projectId: string, query: string) =>
         request<any[]>(`/projects/${projectId}/search`, {method: 'POST', body: JSON.stringify({query, limit: 10})}),
-    // 方法库（项目级覆盖走复数路径，未选项目走全局目录）
-    listMethodologies: (projectId?: string) =>
-        request<any[]>(projectId ? `/projects/${projectId}/methodologies` : '/knowledge/methodologies'),
-    patchMethodology: (projectId: string, id: string, patch: Record<string, unknown>) =>
-        request(`/projects/${projectId}/methodologies/${encodeURIComponent(id)}`,
-            {method: 'PATCH', body: JSON.stringify(patch)}),
-    deleteMethodology: (projectId: string, id: string) =>
-        request(`/projects/${projectId}/methodologies/${encodeURIComponent(id)}`, {method: 'DELETE'}),
+    // 方法库（全局，存于数据库）
+    listMethodologies: () =>
+        request<any[]>('/methodologies'),
+    createMethodology: (data: Record<string, unknown>) =>
+        request('/methodologies', {method: 'POST', body: JSON.stringify(data)}),
+    patchMethodology: (id: string, patch: Record<string, unknown>) =>
+        request(`/methodologies/${encodeURIComponent(id)}`, {method: 'PATCH', body: JSON.stringify(patch)}),
+    deleteMethodology: (id: string) =>
+        request(`/methodologies/${encodeURIComponent(id)}`, {method: 'DELETE'}),
 }

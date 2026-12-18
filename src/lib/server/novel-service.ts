@@ -514,6 +514,213 @@ function serializedStateValue(value: unknown) {
     return value == null ? '' : JSON.stringify(value)
 }
 
+const AUTO_CREATED_CHARACTER_PROFILES = ['由已批准的死亡事件创建，请补充人物档案。', '由已批准章节记忆提案创建，请补充人物档案。']
+const AUTO_CREATED_ENTITY_PROFILE = '由已批准章节记忆提案创建，请补充档案。'
+
+function statusFromValue(value: string, fallback: string) {
+    const normalized = String(value || '').toLowerCase()
+    if (['dead', 'deceased', '死亡', '已死亡'].includes(normalized) || normalized.includes('死亡')) return 'dead'
+    if (['alive', '存活', '活着'].includes(normalized)) return 'alive'
+    return fallback
+}
+
+/** 记录批准前会被新提案改动的正式记忆，供之后重新提取并批准时回滚。 */
+function captureApplySnapshot(projectId: string, payload: any) {
+    const characters: Record<string, SqlRow> = {}
+    const entities: Record<string, SqlRow> = {}
+    const foreshadowings: Record<string, SqlRow | null> = {}
+    const characterNames = new Set<string>()
+    const entityNames = new Set<string>()
+    for (const ev of payload.events || []) if (ev?.subject_name) characterNames.add(String(ev.subject_name).trim())
+    for (const change of payload.character_changes || []) if (change?.name) characterNames.add(String(change.name).trim())
+    for (const change of payload.entity_changes || []) if (change?.name) entityNames.add(String(change.name).trim())
+    characterNames.delete('');
+    entityNames.delete('')
+    for (const name of characterNames) {
+        const row = one('SELECT * FROM characters WHERE project_id=? AND name=?', projectId, name)
+        if (row) characters[row.id] = {
+            existed: true,
+            status: row.status,
+            current_state_json: row.current_state_json,
+            updated_chapter: row.updated_chapter
+        }
+    }
+    for (const name of entityNames) {
+        const row = one('SELECT * FROM entities WHERE project_id=? AND name=?', projectId, name)
+        if (row) entities[row.id] = {
+            existed: true,
+            current_state_json: row.current_state_json,
+            updated_chapter: row.updated_chapter
+        }
+    }
+    const seenLabels = new Set<string>()
+    for (const item of payload.foreshadowings || []) {
+        const label = String(item?.label || '').trim()
+        if (!label || seenLabels.has(label)) continue
+        seenLabels.add(label)
+        const row = one('SELECT * FROM foreshadowings WHERE project_id=? AND label=?', projectId, label)
+        foreshadowings[label] = row ? {...row} : null
+    }
+    return {characters, entities, foreshadowings, characterNames: [...characterNames], entityNames: [...entityNames]}
+}
+
+/** 补充本次批准自动新建的人物/实体，保存为快照。 */
+function finishApplySnapshot(projectId: string, snapshot: ReturnType<typeof captureApplySnapshot>) {
+    const characters = {...snapshot.characters}
+    const entities = {...snapshot.entities}
+    const knownCharacterIds = new Set(Object.keys(characters))
+    for (const name of snapshot.characterNames) {
+        const row = one('SELECT id FROM characters WHERE project_id=? AND name=?', projectId, name)
+        if (row && !knownCharacterIds.has(row.id)) {
+            characters[row.id] = {existed: false}
+            knownCharacterIds.add(row.id)
+        }
+    }
+    const knownEntityIds = new Set(Object.keys(entities))
+    for (const name of snapshot.entityNames) {
+        const row = one('SELECT id FROM entities WHERE project_id=? AND name=?', projectId, name)
+        if (row && !knownEntityIds.has(row.id)) {
+            entities[row.id] = {existed: false}
+            knownEntityIds.add(row.id)
+        }
+    }
+    return {characters, entities, foreshadowings: snapshot.foreshadowings}
+}
+
+/** 重新批准同一章时，先撤销旧提案写入本章的正式记忆，避免旧事件/旧状态残留。 */
+function rollbackApprovedMemory(projectId: string, chapter: SqlRow, proposal: SqlRow) {
+    const timestamp = now()
+    const oldPayload = fromJson<any>(proposal.payload_json, {})
+    const snapshot = fromJson<any>(proposal.applied_snapshot_json, null)
+    const charHistory = all('SELECT * FROM character_state_history WHERE chapter_id=?', chapter.id)
+    const entityHistory = all('SELECT * FROM entity_state_history WHERE chapter_id=?', chapter.id)
+    run('DELETE FROM events WHERE project_id=? AND chapter_id=?', projectId, chapter.id)
+    run('DELETE FROM knowledge_changes WHERE project_id=? AND chapter_id=?', projectId, chapter.id)
+
+    if (snapshot) {
+        const charFields = new Map<string, Set<string>>()
+        for (const row of charHistory) {
+            if (!charFields.has(row.character_id)) charFields.set(row.character_id, new Set())
+            charFields.get(row.character_id)!.add(row.field)
+        }
+        for (const [id, snap] of Object.entries<any>(snapshot.characters || {})) {
+            const current = one('SELECT * FROM characters WHERE id=? AND project_id=?', id, projectId)
+            if (!current) continue
+            if (!snap.existed) {
+                const otherHistory = one('SELECT COUNT(*) AS n FROM character_state_history WHERE character_id=? AND (chapter_id IS NULL OR chapter_id<>?)', id, chapter.id)?.n || 0
+                if (current.updated_chapter === chapter.number && otherHistory === 0 && AUTO_CREATED_CHARACTER_PROFILES.includes(current.profile)) {
+                    run('DELETE FROM characters WHERE id=?', id)
+                }
+            } else if (current.updated_chapter === chapter.number) {
+                const fields = charFields.get(id) || new Set<string>()
+                const state = fromJson<Record<string, any>>(current.current_state_json, {})
+                const snapState = fromJson<Record<string, any>>(snap.current_state_json, {})
+                let status = current.status
+                for (const field of fields) {
+                    if (Object.prototype.hasOwnProperty.call(snapState, field)) state[field] = snapState[field]
+                    else delete state[field]
+                    if (field === 'life_status' || field === 'status') status = snap.status
+                }
+                run('UPDATE characters SET status=?,current_state_json=?,updated_chapter=?,updated_at=? WHERE id=?', status, json(state), snap.updated_chapter, timestamp, id)
+            }
+        }
+        const entityFields = new Map<string, Set<string>>()
+        for (const row of entityHistory) {
+            if (!entityFields.has(row.entity_id)) entityFields.set(row.entity_id, new Set())
+            entityFields.get(row.entity_id)!.add(row.field)
+        }
+        for (const [id, snap] of Object.entries<any>(snapshot.entities || {})) {
+            const current = one('SELECT * FROM entities WHERE id=? AND project_id=?', id, projectId)
+            if (!current) continue
+            if (!snap.existed) {
+                const otherHistory = one('SELECT COUNT(*) AS n FROM entity_state_history WHERE entity_id=? AND (chapter_id IS NULL OR chapter_id<>?)', id, chapter.id)?.n || 0
+                if (current.updated_chapter === chapter.number && otherHistory === 0 && current.profile === AUTO_CREATED_ENTITY_PROFILE) {
+                    run('DELETE FROM entities WHERE id=?', id)
+                }
+            } else if (current.updated_chapter === chapter.number) {
+                const fields = entityFields.get(id) || new Set<string>()
+                const state = fromJson<Record<string, any>>(current.current_state_json, {})
+                const snapState = fromJson<Record<string, any>>(snap.current_state_json, {})
+                for (const field of fields) {
+                    if (Object.prototype.hasOwnProperty.call(snapState, field)) state[field] = snapState[field]
+                    else delete state[field]
+                }
+                run('UPDATE entities SET current_state_json=?,updated_chapter=?,updated_at=? WHERE id=?', json(state), snap.updated_chapter, timestamp, id)
+            }
+        }
+        for (const [label, snap] of Object.entries<any>(snapshot.foreshadowings || {})) {
+            const current = one('SELECT * FROM foreshadowings WHERE project_id=? AND label=?', projectId, label)
+            if (!current) continue
+            if (!snap) {
+                if (current.introduced_chapter === chapter.number && (current.updated_chapter == null || current.updated_chapter === chapter.number)) {
+                    run('DELETE FROM foreshadowings WHERE id=?', current.id)
+                }
+            } else if (current.updated_chapter === chapter.number || current.introduced_chapter !== snap.introduced_chapter) {
+                if (current.updated_chapter == null || current.updated_chapter === chapter.number) {
+                    run('UPDATE foreshadowings SET description=?,introduced_chapter=?,planned_payoff=?,status=?,updated_chapter=?,updated_at=? WHERE id=?',
+                        snap.description, snap.introduced_chapter, snap.planned_payoff, snap.status, snap.updated_chapter, snap.updated_at, current.id)
+                }
+            }
+        }
+    } else {
+        // 旧版已批准提案没有快照：依据本章历史记录和提案内容尽力回滚。
+        const affectedCharacterIds = new Set(charHistory.map(row => row.character_id as string))
+        for (const id of affectedCharacterIds) {
+            const current = one('SELECT * FROM characters WHERE id=? AND project_id=?', id, projectId)
+            if (!current) continue
+            const rows = charHistory.filter(row => row.character_id === id)
+            const otherHistory = one('SELECT COUNT(*) AS n FROM character_state_history WHERE character_id=? AND (chapter_id IS NULL OR chapter_id<>?)', id, chapter.id)?.n || 0
+            if (otherHistory === 0 && AUTO_CREATED_CHARACTER_PROFILES.includes(current.profile) && (current.updated_chapter == null || current.updated_chapter <= chapter.number)) {
+                run('DELETE FROM characters WHERE id=?', id)
+                continue
+            }
+            if (current.updated_chapter != null && current.updated_chapter > chapter.number) continue
+            const state = fromJson<Record<string, any>>(current.current_state_json, {})
+            let status = current.status
+            for (const row of rows) {
+                if (['life_status', 'status'].includes(row.field)) status = statusFromValue(row.before_value, status)
+                if (row.before_value) state[row.field] = row.before_value
+                else delete state[row.field]
+            }
+            const prevUpdated = one('SELECT MAX(chapter_number) AS n FROM character_state_history WHERE character_id=? AND (chapter_id IS NULL OR chapter_id<>?)', id, chapter.id)?.n
+            run('UPDATE characters SET status=?,current_state_json=?,updated_chapter=?,updated_at=? WHERE id=?',
+                status, json(state), prevUpdated && prevUpdated > 0 ? prevUpdated : null, timestamp, id)
+        }
+        const affectedEntityIds = new Set(entityHistory.map(row => row.entity_id as string))
+        for (const id of affectedEntityIds) {
+            const current = one('SELECT * FROM entities WHERE id=? AND project_id=?', id, projectId)
+            if (!current) continue
+            const rows = entityHistory.filter(row => row.entity_id === id)
+            const otherHistory = one('SELECT COUNT(*) AS n FROM entity_state_history WHERE entity_id=? AND (chapter_id IS NULL OR chapter_id<>?)', id, chapter.id)?.n || 0
+            if (otherHistory === 0 && current.profile === AUTO_CREATED_ENTITY_PROFILE && (current.updated_chapter == null || current.updated_chapter <= chapter.number)) {
+                run('DELETE FROM entities WHERE id=?', id)
+                continue
+            }
+            if (current.updated_chapter != null && current.updated_chapter > chapter.number) continue
+            const state = fromJson<Record<string, any>>(current.current_state_json, {})
+            for (const row of rows) {
+                if (row.before_value) state[row.field] = row.before_value
+                else delete state[row.field]
+            }
+            const prevUpdated = one('SELECT MAX(chapter_number) AS n FROM entity_state_history WHERE entity_id=? AND (chapter_id IS NULL OR chapter_id<>?)', id, chapter.id)?.n
+            run('UPDATE entities SET current_state_json=?,updated_chapter=?,updated_at=? WHERE id=?',
+                json(state), prevUpdated && prevUpdated > 0 ? prevUpdated : null, timestamp, id)
+        }
+        const seenLabels = new Set<string>()
+        for (const item of oldPayload.foreshadowings || []) {
+            const label = String(item?.label || '').trim()
+            if (!label || seenLabels.has(label)) continue
+            seenLabels.add(label)
+            const current = one('SELECT * FROM foreshadowings WHERE project_id=? AND label=?', projectId, label)
+            if (current && current.introduced_chapter === chapter.number && (current.updated_chapter == null || current.updated_chapter === chapter.number)) {
+                run('DELETE FROM foreshadowings WHERE id=?', current.id)
+            }
+        }
+    }
+    run('DELETE FROM character_state_history WHERE chapter_id=?', chapter.id)
+    run('DELETE FROM entity_state_history WHERE chapter_id=?', chapter.id)
+}
+
 // ---------- Request dispatcher ----------
 export async function dispatchApi(method: string, segments: string[], body: any = {}): Promise<any> {
     const route = segments.join('/')
@@ -849,11 +1056,15 @@ export async function dispatchApi(method: string, segments: string[], body: any 
                     if (proposal.is_demo && !project.is_demo) fail('普通项目不能批准演示提案，请配置模型后重新提取记忆', 409)
                     const chapter = chapterById(projectId, proposal.chapter_id)
                     if (proposal.body_fingerprint !== bodyFingerprint(chapter.body)) fail('提案对应的章节正文无法验证或已变化，请重新提取记忆', 409)
-                    if (one("SELECT 1 FROM memory_proposals WHERE project_id=? AND chapter_id=? AND status='approved' LIMIT 1", projectId, chapter.id)) fail('本章已有已批准的记忆提案', 409)
+                    const previousApproved = one("SELECT * FROM memory_proposals WHERE project_id=? AND chapter_id=? AND status='approved' LIMIT 1", projectId, chapter.id)
+                    if (previousApproved) {
+                        rollbackApprovedMemory(projectId, chapter, previousApproved)
+                        run("UPDATE memory_proposals SET status='superseded' WHERE id=?", previousApproved.id)
+                    }
                     const payload = fromJson<any>(proposal.payload_json, {})
                     const timestamp = now()
+                    const snapshot = captureApplySnapshot(projectId, payload)
                     run('UPDATE chapters SET summary=?,status=?,updated_at=? WHERE id=?', payload.summary || '', 'published', timestamp, chapter.id)
-                    run("UPDATE memory_proposals SET status='approved',reviewed_at=? WHERE id=?", timestamp, proposalId)
 
                     for (const ev of payload.events || []) {
                         const subjectName = String(ev.subject_name || '').trim()
@@ -903,7 +1114,8 @@ export async function dispatchApi(method: string, segments: string[], body: any 
                             const status = ['life_status', 'status'].includes(field) && (['dead', 'deceased', '死亡', '已死亡'].includes(normalized) || normalized.includes('死亡')) ? 'dead' : 'alive'
                             run('INSERT INTO characters(id,project_id,name,role,profile,current_state_json,status,updated_chapter,updated_at) VALUES(?,?,?,?,?,?,?,?,?)', characterId, projectId, name, '待补充', '由已批准章节记忆提案创建，请补充人物档案。', json(afterValue ? {[field]: afterValue} : {}), status, chapter.number, timestamp)
                         }
-                        run('INSERT INTO character_state_history(id,character_id,chapter_id,chapter_number,field,before_value,after_value,evidence,created_at) VALUES(?,?,?,?,?,?,?,?,?)', makeId('cstate'), characterId, chapter.id, chapter.number, field, beforeValue, afterValue, change.evidence || '', timestamp)
+                        const historyBefore = existing && ['life_status', 'status'].includes(field) ? existing.status : beforeValue
+                        run('INSERT INTO character_state_history(id,character_id,chapter_id,chapter_number,field,before_value,after_value,evidence,created_at) VALUES(?,?,?,?,?,?,?,?,?)', makeId('cstate'), characterId, chapter.id, chapter.number, field, historyBefore, afterValue, change.evidence || '', timestamp)
                     }
                     for (const change of payload.entity_changes || []) {
                         const name = String(change.name || '').trim()
@@ -945,6 +1157,8 @@ export async function dispatchApi(method: string, segments: string[], body: any 
                     }
                     const refreshed = chapterById(projectId, chapter.id)
                     updateFts({...refreshed, summary: payload.summary || ''})
+                    const storedSnapshot = finishApplySnapshot(projectId, snapshot)
+                    run("UPDATE memory_proposals SET status='approved',reviewed_at=?,applied_snapshot_json=? WHERE id=?", timestamp, json(storedSnapshot), proposalId)
                     return {payload, chapterId: chapter.id, chapterNumber: chapter.number, chapterTitle: chapter.title}
                 })
                 const summaryDir = path.join(safeProjectDir(projectId), 'memory', 'summaries')

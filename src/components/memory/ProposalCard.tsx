@@ -14,6 +14,7 @@ type Props = {
     project: Project | null
     busy: string
     dirty: boolean
+    replacesConfirmed?: boolean
     onApprove: (id: string) => void
     onReject: (id: string) => void
 }
@@ -47,6 +48,10 @@ export default function ProposalCard(p: Props) {
                 </ul>
             </div>
         ) : null)}
+        {p.replacesConfirmed &&
+            <p className="rounded-md border border-amber/30 bg-amber/10 px-2.5 py-1.5 text-xs text-amber">
+                本章已有已确认记忆。确认后将以本提案替换本章原先确认的摘要、事件、人物/实体状态与伏笔。
+            </p>}
         {is_demo && !p.project?.is_demo &&
             <p className="text-xs text-muted-foreground">配置模型并重新提取后，才能确认这章的记忆。</p>}
         <div className="flex items-center gap-2 pt-1">

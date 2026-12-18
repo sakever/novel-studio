@@ -96,8 +96,8 @@ export default function ChapterInfoRail(p: Props) {
                     <ClipboardCheck size={15}/>审查本章
                 </Button>
                 <Button variant="outline" size="sm" className="w-full justify-center"
-                        disabled={!!busy || confirmed || !hasBody} onClick={p.onExtract}>
-                    提取记忆
+                        disabled={!!busy || !hasBody} onClick={p.onExtract}>
+                    {confirmed ? '重新提取记忆' : '提取记忆'}
                 </Button>
                 <Button variant="outline" size="sm" className="w-full justify-center"
                         disabled={!!busy || !hasOutline} onClick={p.onViewPrompt}>

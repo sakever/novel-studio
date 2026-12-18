@@ -179,19 +179,28 @@ export default function ChapterDesk(p: Props) {
                               placeholder="从第一个行动写起，或根据章纲生成正文。"/>
                     {confirmed &&
                         <p className="mt-4 rounded-lg border border-moss/30 bg-moss/10 px-3 py-2 text-xs text-moss">
-                            本章已有已确认记忆。修改正文后，记忆不会自动同步，可在「记忆中心」手动订正。
+                            本章已有已确认记忆。修改正文后可重新提取记忆，确认新提案会替换本章已确认的摘要、事件与状态变化。
                         </p>}
                 </div>
             )}
             {tab === 'memory' && (
                 <div className="mx-auto max-w-[46em] px-6 py-6">
-                    {confirmed ? (
+                    {p.proposals.length ? (
+                        <div className="space-y-4">
+                            {confirmed &&
+                                <p className="rounded-lg border border-amber/30 bg-amber/10 px-3 py-2 text-xs text-amber">
+                                    确认下面的新提案后，将替换本章原先确认的记忆。
+                                </p>}
+                            {p.proposals}
+                        </div>
+                    ) : confirmed ? (
                         <div className="space-y-4">
                             <h3 className="font-serif text-base">已确认记忆</h3>
                             <p className="text-sm leading-relaxed text-foreground/85">{chapter.summary}</p>
+                            <p className="text-xs text-muted-foreground">正文有改动时，可点击下方「重新提取记忆」生成新提案并确认同步。</p>
                             <Button onClick={p.onNext}>写下一章</Button>
                         </div>
-                    ) : p.proposals.length ? <div className="space-y-4">{p.proposals}</div> : (
+                    ) : (
                         <p className="text-sm text-muted-foreground">保存正文后，可提取短摘要、人物变化和伏笔。</p>
                     )}
                 </div>
@@ -221,13 +230,13 @@ export default function ChapterDesk(p: Props) {
                     <Button variant="outline" size="sm" onClick={p.onReview} disabled={!!busy || !chapter.body.trim()}>
                         <ClipboardCheck size={15}/>审查本章
                     </Button>
-                    <Button size="sm" onClick={p.onExtract} disabled={!!busy || confirmed || !chapter.body.trim()}>
-                        提取记忆
+                    <Button size="sm" onClick={p.onExtract} disabled={!!busy || !chapter.body.trim()}>
+                        {confirmed ? '重新提取记忆' : '提取记忆'}
                     </Button>
                 </>}
-                {tab === 'memory' && !confirmed &&
+                {tab === 'memory' &&
                     <Button variant="outline" size="sm" onClick={p.onExtract} disabled={!!busy || !chapter.body.trim()}>
-                        {p.proposals.length ? '重新提取记忆' : '提取记忆'}
+                        {p.proposals.length || confirmed ? '重新提取记忆' : '提取记忆'}
                     </Button>}
             </div>
         </div>

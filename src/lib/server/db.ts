@@ -122,6 +122,7 @@ function ensureColumn(table: string, column: string, definition: string) {
 ensureColumn('projects', 'is_demo', 'INTEGER NOT NULL DEFAULT 0')
 ensureColumn('memory_proposals', 'body_fingerprint', 'TEXT')
 ensureColumn('memory_proposals', 'is_demo', 'INTEGER NOT NULL DEFAULT 0')
+ensureColumn('memory_proposals', 'applied_snapshot_json', 'TEXT')
 ensureColumn('foreshadowings', 'updated_chapter', 'INTEGER')
 
 export type SqlRow = Record<string, any>

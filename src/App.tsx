@@ -511,6 +511,7 @@ function App() {
 
     const proposalCard = (p: Proposal) => <ProposalCard key={p.id} proposal={p} chapters={chapters} project={project}
                                                         busy={busy} dirty={dirty}
+                                                        replacesConfirmed={proposals.some(item => item.chapter_id === p.chapter_id && item.status === 'approved' && item.id !== p.id)}
                                                         onApprove={approveProposal} onReject={rejectProposal}/>
 
     const sidebarProps = {

@@ -310,7 +310,7 @@ function searchChapterRows(projectId: string, query: string, beforeNumber?: numb
     }
 }
 
-function buildContext(projectId: string, currentChapterId: string | null, query = '', opts: {methodology?: boolean} = {}) {
+function buildContext(projectId: string, currentChapterId: string | null, query = '', opts: {methodology?: boolean; outline?: boolean} = {}) {
     const project = projectById(projectId)
     const current = currentChapterId ? one('SELECT * FROM chapters WHERE id=? AND project_id=?', currentChapterId, projectId) : undefined
     const before = current?.number ?? 1e9
@@ -376,12 +376,12 @@ function buildContext(projectId: string, currentChapterId: string | null, query 
         section('人物知识边界（谁知道什么）', knowledge.reverse().map(row => `- ${row.character_name} 在第 ${row.chapter_number} 章得知：${row.fact}；来源：${row.source || '未注明'}；确定性：${row.certainty}`).join('\n')),
     ]
     if (retrieved.length) out.push(section('关键词检索到的历史剧情（可能相关，请注意章节编号）', retrieved.map(row => `- 第 ${row.number} 章《${row.title}》：${row.summary || ''}`).join('\n')))
-    if (current) out.push(section('当前章节已有章纲', current.outline))
+    if (current && opts.outline !== false) out.push(section('当前章节已有章纲', current.outline))
     return out.join('\n')
 }
 
 // ---------- Prompt contracts (kept in sync with the original FastAPI implementation) ----------
-const SYSTEM_AUTHOR = `你是一位专业的中文长篇网络小说作者，与人类作者协作。你的职责是把作者的剧情意图写成有画面感、有人物行动、有情绪推进的小说正文。\n必须遵守：\n1. 以用户章纲和已批准设定为最高事实依据；不得擅自改写人物生死、能力边界、物品归属、时间线和人物已知信息。\n2. 不要把章纲扩写成流水账。场景必须有目标、阻碍、行动、反馈；对话要体现人物差异和关系张力。\n3. 情绪应通过行为、细节、选择和对话呈现，避免连续解释情绪或堆砌形容词。\n4. 不为凑字数重复信息，不使用机械的“首先/其次/最后”叙述，不用旁白替读者解释显而易见的内容。\n5. 结尾应推动下一章，可以是新问题、局势变化、选择、危机或信息揭示；不要为了钩子强行制造无逻辑反转。\n6. 如果上下文与章纲冲突，优先标注冲突并按已批准设定写作，不要自行发明补丁。\n7. 只输出小说正文，不要输出写作过程、标题说明或自我评价。\n8. 网文的精髓是芸芸众生皆为主角，万物皆有背景，让读者感受到一个鲜活的世界。所以在引入新角色时可以介绍一下他的外观和背景，他要做什么事情时可以说一下他的动机，新地点可以介绍一下历史，新物品可以介绍外观、功效等等，以此类推...`
+const SYSTEM_AUTHOR = `你是一位专业的中文长篇网络小说作者，与人类作者协作。你的职责是把作者的剧情意图写成有画面感、有人物行动、有情绪推进的小说正文。\n必须遵守：\n1. 以用户章纲和已批准设定为最高事实依据；不得擅自改写人物生死、能力边界、物品归属、时间线和人物已知信息。\n2. 不要把章纲扩写成流水账。场景必须有目标、阻碍、行动、反馈；对话要体现人物差异和关系张力。\n3. 情绪应通过行为、细节、选择和对话呈现，避免连续解释情绪或堆砌形容词。\n4. 不为凑字数重复信息，不使用机械的“首先/其次/最后”叙述，不用旁白替读者解释显而易见的内容。\n5. 结尾应推动下一章，可以是新问题、局势变化、选择、危机或信息揭示；不要为了钩子强行制造无逻辑反转。\n6. 如果上下文与章纲冲突，优先标注冲突并按已批准设定写作，不要自行发明补丁。\n7. 只输出小说正文，不要输出写作过程、标题说明或自我评价。`
 const SYSTEM_PLANNER = '你是中文长篇网文的剧情主编。围绕全书主线、人物动机和已有伏笔设计简短、可执行的章纲。每个节拍要有明确的因果。不要擅自推翻已批准事实。只输出符合要求的 JSON 对象。'
 const SYSTEM_EDITOR = '你是严格但尊重作者意图的中文网文责任编辑。请检查正文：剧情逻辑、人物动机、视角稳定、时间和空间衔接、设定冲突、情绪曲线、节奏、重复表达、对白区分度、章节钩子。区分确定错误、潜在风险和纯审美建议。不要把个人偏好说成客观错误。输出问题清单、优先级、定位依据和可执行修改建议；不要直接改写整章。'
 const SYSTEM_MEMORY = '你是小说记忆管理员。你只负责从已完成章节中提取可追溯事实，不负责创造新剧情。摘要要压缩但保留因果、人物选择、重要信息和伏笔。事件必须是正文明确发生的事情；推测、计划、梦境、假设不能当作现实事实。状态变化只记录有明确依据的 before/after；无法确定时写入 notes，不要猜。角色死亡等重大事实必须给出正文证据描述。输出符合提供的 JSON Schema。'
@@ -722,7 +722,7 @@ export async function dispatchApi(method: string, segments: string[], body: any 
             }
             if (action === 'generate-draft' && verb === 'POST') {
                 if (!String(chapter.outline || '').trim()) fail('请先填写或生成章节纲要', 400)
-                const context = isDemo ? '' : buildContext(projectId, chapterId, `${chapter.title} ${chapter.outline}`, {methodology: true})
+                const context = isDemo ? '' : buildContext(projectId, chapterId, `${chapter.title} ${chapter.outline}`, {methodology: true, outline: false})
                 const targetWords = Math.max(300, Math.min(10000, Number(body.target_words || 2500)))
                 const text = isDemo ? demoDraft(chapter) : await llmGenerate(SYSTEM_AUTHOR, draftPrompt(context, chapter, requireString(body.instruction), targetWords), {
                     temperature: 0.9,
@@ -740,7 +740,7 @@ export async function dispatchApi(method: string, segments: string[], body: any 
                 // 预览正文生成的完整入参（system + user）。始终使用真实上下文（与是否配置 API 无关），
                 // 便于未配置 API 的作者复制到网页版 AI 中使用，同时可核对方法论是否生效。
                 const targetWords = Math.max(300, Math.min(10000, Number(body.target_words || 2500)))
-                const context = project.is_demo ? '' : buildContext(projectId, chapterId, `${chapter.title} ${chapter.outline}`, {methodology: true})
+                const context = project.is_demo ? '' : buildContext(projectId, chapterId, `${chapter.title} ${chapter.outline}`, {methodology: true, outline: false})
                 const prompt = draftPrompt(context, chapter, requireString(body.instruction), targetWords)
                 return {system: SYSTEM_AUTHOR, user: prompt, model: LLM_MODEL || '未配置模型', llm_configured: LLM_ENABLED}
             }
@@ -758,7 +758,7 @@ export async function dispatchApi(method: string, segments: string[], body: any 
             }
             if (action === 'review' && verb === 'POST') {
                 if (!String(chapter.body || '').trim()) fail('章节正文为空', 400)
-                const context = buildContext(projectId, chapterId, chapter.title)
+                const context = buildContext(projectId, chapterId, chapter.title, {outline: false})
                 const warnings = checkConsistency(projectId, chapter)
                 const review = isDemo
                     ? '## 演示审查结果\n\n本次审查使用演示规则。正式审查时建议依次检查：\n1. 本章目标是否清晰，是否有真正阻碍；\n2. 人物是否基于自己的动机行动；\n3. 是否产生新信息或改变局势；\n4. 情绪是否有铺垫和反馈；\n5. 结尾是否自然推动下一章；\n6. 是否重复解释、重复描写或用旁白替代场景。\n\n演示模式只展示规则提示，不代表本章通过质量审查。'
@@ -1150,7 +1150,7 @@ export async function createDraftStream(projectId: string, chapterId: string, bo
     const chapter = chapterById(projectId, chapterId)
     if (!String(chapter.outline || '').trim()) fail('请先填写或生成章节纲要', 400)
     const isDemo = Boolean(project.is_demo) || !LLM_ENABLED
-    const context = isDemo ? '' : buildContext(projectId, chapterId, `${chapter.title} ${chapter.outline}`, {methodology: true})
+    const context = isDemo ? '' : buildContext(projectId, chapterId, `${chapter.title} ${chapter.outline}`, {methodology: true, outline: false})
     const targetWords = Math.max(300, Math.min(10000, Number(body.target_words || 2500)))
     const prompt = draftPrompt(context, chapter, requireString(body.instruction), targetWords)
     const encoder = new TextEncoder()

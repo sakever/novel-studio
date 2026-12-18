@@ -104,7 +104,7 @@ export default function ChapterInfoRail(p: Props) {
                     <ClipboardCheck size={15}/>查看生成入参
                 </Button>
                 <Button variant="outline" size="sm" className="w-full justify-center"
-                        disabled={!!busy || confirmed || !hasPlaceholder} onClick={p.onFill}>
+                        disabled={!!busy || !hasPlaceholder} onClick={p.onFill}>
                     <WandSparkles size={15}/>填充 {'{}'} 片段
                 </Button>
             </div>

@@ -224,7 +224,7 @@ export default function ChapterDesk(p: Props) {
                     </Button>
                 </>}
                 {tab === 'body' && <>
-                    <Button variant="outline" size="sm" onClick={p.onFill} disabled={!!busy || confirmed || !hasPlaceholder}>
+                    <Button variant="outline" size="sm" onClick={p.onFill} disabled={!!busy || !hasPlaceholder}>
                         <WandSparkles size={15}/>填充 {'{}'} 片段
                     </Button>
                     <Button variant="outline" size="sm" onClick={p.onReview} disabled={!!busy || !chapter.body.trim()}>

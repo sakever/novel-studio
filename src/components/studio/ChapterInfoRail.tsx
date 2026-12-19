@@ -109,7 +109,7 @@ export default function ChapterInfoRail(p: Props) {
                 </Button>
             </div>
             <p className="mt-4 border-t border-line pt-3 text-[11px] leading-relaxed text-muted-foreground">
-                生成结果需「采用并保存」后才会写入正文；入参预览可核对方法论是否生效。
+                未配置 API？点「查看生成入参」→「复制全部」，粘贴到网页 AI 即可生成正文。站内生成结果需「采用并保存」后才会写入正文。
             </p>
         </section>
 

@@ -57,7 +57,7 @@ export default function PromptModal(p: Props) {
                 </div>
             </div>
             <DialogFooter className="flex-col items-start gap-2 sm:flex-col">
-                <small className="text-xs text-muted-foreground">未配置 API 时，可复制到任意网页版 AI 对话中，让对方按同样入参生成正文。</small>
+                <small className="text-xs text-muted-foreground">不必配置 API：点击「复制全部」，粘贴到任意网页版 AI 对话框即可按完整上下文生成正文，再把结果贴回编辑器。</small>
                 <Button onClick={p.onCancel}>关闭</Button>
             </DialogFooter>
         </DialogContent>

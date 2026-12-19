@@ -27,6 +27,7 @@ import PromptModal from '@/components/modals/PromptModal'
 import InputModal, {type InputModalState} from '@/components/modals/InputModal'
 import DirtyNavDialog from '@/components/modals/DirtyNavDialog'
 import ConflictDialog, {type ConflictInfo} from '@/components/modals/ConflictDialog'
+import ModelConfirmDialog, {type ModelConfirmInfo} from '@/components/modals/ModelConfirmDialog'
 import {api, isConflict, isOfflineError} from '@/lib/api'
 import {flash} from '@/lib/toast'
 import {formatNumber, rowsFromState, stateFromRows} from '@/lib/utils'
@@ -63,6 +64,7 @@ function App() {
     const [inputModal, setInputModal] = useState<InputModalState | null>(null)
     const [genInstruction, setGenInstruction] = useState('')
     const [conflict, setConflict] = useState<ConflictInfo | null>(null)
+    const [modelConfirm, setModelConfirm] = useState<ModelConfirmInfo | null>(null)
     const [promptPreview, setPromptPreview] = useState<{system: string; user: string; model: string} | null>(null)
     const [fillResult, setFillResult] = useState<{fragment: string; instruction: string} | null>(null)
 
@@ -120,6 +122,22 @@ function App() {
         setOffline(false)
         flash('应用服务已重新连接')
     })
+
+    /** 调用模型接口前的二次确认：用户点击确认后才执行 action */
+    const confirmModelCall = (title: string, body: string, confirmLabel: string, action: () => void) => {
+        const modeNote = health?.llm_configured
+            ? `将调用模型「${health.llm_model || '未配置模型'}」，会产生相应的 API 调用费用。`
+            : '当前未配置模型（演示模式），不会发起真实模型调用，将返回演示内容。'
+        setModelConfirm({
+            title,
+            detail: `${body}\n\n${modeNote}`,
+            confirmLabel,
+            onConfirm: () => {
+                setModelConfirm(null)
+                action()
+            },
+        })
+    }
 
     // ---------- 章节与保存（expected_revision 乐观并发，409 走冲突对话框） ----------
     const original = chapters.find(c => c.id === chapter?.id)
@@ -193,10 +211,9 @@ function App() {
 
     const submitInputModal = () => {
         if (!project || !inputModal) return
-        const key = inputModal.type === 'chapter' ? 'create-chapter' : 'outline'
-        void run(key, async () => {
-            if (inputModal.type === 'chapter') {
-                const title = inputModal.value.trim()
+        if (inputModal.type === 'chapter') {
+            const title = inputModal.value.trim()
+            void run('create-chapter', async () => {
                 const created = await api.createChapter(project.id, title || '未命名章节')
                 setInputModal(null)
                 await loadProject(project.id)
@@ -204,14 +221,23 @@ function App() {
                 setView('studio')
                 setActiveEditor('outline')
                 flash('章节已创建')
-            } else {
-                if (!chapter) return
-                const instruction = inputModal.value.trim()
+            })
+            return
+        }
+        if (!chapter) return
+        const currentProject = project
+        const currentChapter = chapter
+        const instruction = inputModal.value.trim()
+        confirmModelCall(
+            '调用模型生成章纲？',
+            '将把项目设定、已批准记忆和你的剧情意图发送给模型生成章纲。生成的章纲先进入预览，采用后才会写入。',
+            '开始生成',
+            () => void run('outline', async () => {
                 const saved = await saveChapter()
-                const result = await api.generateOutline(project.id, chapter.id, instruction)
+                const result = await api.generateOutline(currentProject.id, currentChapter.id, instruction)
                 setInputModal(null)
                 setPreview({
-                    chapterId: chapter.id,
+                    chapterId: currentChapter.id,
                     field: 'outline',
                     text: '',
                     outline: result.outline,
@@ -219,55 +245,60 @@ function App() {
                     label: result.is_demo ? '演示章纲' : '章纲预览'
                 })
                 setActiveEditor('outline')
-            }
-        })
+            }),
+        )
     }
 
     // SSE 正文生成：delta 先进缓冲，每 120ms 批量刷新到 state，避免长文每字重渲染
-    const generateDraft = () => run('draft', async () => {
-        if (!project || !chapter) return
-        const saved = await saveChapter()
-        const controller = new AbortController()
-        stream.current = controller
-        setActiveEditor('body')
-        setPreview({chapterId: chapter.id, field: 'body', text: '', label: '正在生成正文…'})
-        let buffered = ''
-        const flush = () => {
-            if (!buffered) return
-            const add = buffered
-            buffered = ''
-            setPreview(current => current && {...current, text: current.text + add})
-        }
-        const timer = window.setInterval(flush, 120)
-        try {
-            const response = await fetch(
-                `/api/projects/${project.id}/chapters/${chapter.id}/generate-draft-stream`, {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: '{}',
-                    signal: controller.signal,
+    const generateDraft = () => confirmModelCall(
+        '调用模型生成正文？',
+        '将把项目设定、已批准记忆和本章章纲发送给模型，流式生成正文预览，可能耗时较长。生成期间可随时停止，采用后才会写入正文。',
+        '开始生成',
+        () => run('draft', async () => {
+            if (!project || !chapter) return
+            const saved = await saveChapter()
+            const controller = new AbortController()
+            stream.current = controller
+            setActiveEditor('body')
+            setPreview({chapterId: chapter.id, field: 'body', text: '', label: '正在生成正文…'})
+            let buffered = ''
+            const flush = () => {
+                if (!buffered) return
+                const add = buffered
+                buffered = ''
+                setPreview(current => current && {...current, text: current.text + add})
+            }
+            const timer = window.setInterval(flush, 120)
+            try {
+                const response = await fetch(
+                    `/api/projects/${project.id}/chapters/${chapter.id}/generate-draft-stream`, {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: '{}',
+                        signal: controller.signal,
+                    })
+                const result = await readDraftStream(response, text => {
+                    if (!controller.signal.aborted) buffered += text
                 })
-            const result = await readDraftStream(response, text => {
-                if (!controller.signal.aborted) buffered += text
-            })
-            flush()
-            if (!controller.signal.aborted) setPreview(current => current && {
-                ...current,
-                revision: saved?.updated_at === result.source_revision ? result.source_revision : undefined,
-                label: result.is_demo ? '演示正文' : '正文预览',
-            })
-        } catch (error) {
-            flush()
-            setPreview(current => current && {
-                ...current,
-                label: controller.signal.aborted ? '已停止，可复制已生成片段' : '生成中断，可复制已生成片段'
-            })
-            if (!controller.signal.aborted) throw error
-        } finally {
-            window.clearInterval(timer)
-            stream.current = null
-        }
-    })
+                flush()
+                if (!controller.signal.aborted) setPreview(current => current && {
+                    ...current,
+                    revision: saved?.updated_at === result.source_revision ? result.source_revision : undefined,
+                    label: result.is_demo ? '演示正文' : '正文预览',
+                })
+            } catch (error) {
+                flush()
+                setPreview(current => current && {
+                    ...current,
+                    label: controller.signal.aborted ? '已停止，可复制已生成片段' : '生成中断，可复制已生成片段'
+                })
+                if (!controller.signal.aborted) throw error
+            } finally {
+                window.clearInterval(timer)
+                stream.current = null
+            }
+        }),
+    )
 
     // 采用预览：仅当预览属于当前章、修订版本一致且无未保存修改时写入（不变量）
     const adoptPreview = () => run('adopt', async () => {
@@ -278,24 +309,34 @@ function App() {
         flash('已采用并保存')
     })
 
-    const review = () => run('review', async () => {
-        if (!project || !chapter) return
-        await saveChapter()
-        const result = await api.review(project.id, chapter.id)
-        setReviewText(result.review + (result.warnings.length
-            ? '\n\n## 规则检查提示\n' + result.warnings.map(w => `- [${w.level}] ${w.message}`).join('\n')
-            : '\n\n规则检查未发现已编码的高风险问题。'))
-        setModal('review')
-    })
+    const review = () => confirmModelCall(
+        '调用模型审查本章？',
+        '将把本章正文及相关设定发送给模型做一致性审稿，结果只在弹窗中展示，不会自动修改正文。',
+        '开始审查',
+        () => run('review', async () => {
+            if (!project || !chapter) return
+            await saveChapter()
+            const result = await api.review(project.id, chapter.id)
+            setReviewText(result.review + (result.warnings.length
+                ? '\n\n## 规则检查提示\n' + result.warnings.map(w => `- [${w.level}] ${w.message}`).join('\n')
+                : '\n\n规则检查未发现已编码的高风险问题。'))
+            setModal('review')
+        }),
+    )
 
-    const extractMemory = () => run('memory', async () => {
-        if (!project || !chapter) return
-        await saveChapter()
-        const result = await api.extractMemory(project.id, chapter.id)
-        await loadProject(project.id)
-        flash(result.is_demo ? '演示记忆待确认' : '本章记忆待确认')
-        setActiveEditor('memory')
-    })
+    const extractMemory = () => confirmModelCall(
+        '调用模型提取本章记忆？',
+        '将把本章正文发送给模型提取摘要、事件、伏笔与人物状态。结果会作为待审核提案保存，需你批准后才会写入正式记忆。',
+        '开始提取',
+        () => run('memory', async () => {
+            if (!project || !chapter) return
+            await saveChapter()
+            const result = await api.extractMemory(project.id, chapter.id)
+            await loadProject(project.id)
+            flash(result.is_demo ? '演示记忆待确认' : '本章记忆待确认')
+            setActiveEditor('memory')
+        }),
+    )
 
     // ---------- 入参预览 / 片段填充 ----------
     const viewPrompt = () => run('prompt', async () => {
@@ -305,13 +346,18 @@ function App() {
         setPromptPreview(result)
     })
 
-    const fillFragment = () => run('fill', async () => {
-        if (!project || !chapter) return
-        await saveChapter()
-        const result = await api.fillFragment(project.id, chapter.id, {body: chapter.body})
-        setFillResult(result)
-        setActiveEditor('body')
-    })
+    const fillFragment = () => confirmModelCall(
+        '调用模型填充 {} 片段？',
+        '将把本章正文和 {} 占位片段发送给模型补写。结果会先展示在片段补写区，回填并保存后才会写入正文。',
+        '开始补写',
+        () => run('fill', async () => {
+            if (!project || !chapter) return
+            await saveChapter()
+            const result = await api.fillFragment(project.id, chapter.id, {body: chapter.body})
+            setFillResult(result)
+            setActiveEditor('body')
+        }),
+    )
 
     const applyFill = () => {
         if (!chapter || !fillResult) return
@@ -422,18 +468,23 @@ function App() {
         } : EMPTY_ENTITY_FORM)
         setModal('entity')
     }
-    const generateCharacter = () => run('generate-character', async () => {
-        if (!project) return
-        const result = await api.generateCharacter(project.id, genInstruction.trim())
-        const c = result.character || {}
-        setCharacterForm({
-            id: '', name: c.name || '', role: c.role || '配角', profile: c.profile || '',
-            status: c.status === 'dead' ? 'dead' : c.status === 'unknown' ? 'unknown' : 'alive',
-            state_rows: rowsFromState(c.current_state), effective_chapter: '',
-        })
-        setModal('character')
-        flash(result.is_demo ? '已生成演示配角，确认后保存；配置通用 API 可按世界观生成专属配角' : '配角候选已生成，请确认或修改后保存')
-    })
+    const generateCharacter = () => confirmModelCall(
+        '调用模型生成配角？',
+        '将把项目设定、故事简介与你的介绍发送给模型设计配角档案。结果会先填入人物档案弹窗，确认保存后才会入库。',
+        '生成配角',
+        () => run('generate-character', async () => {
+            if (!project) return
+            const result = await api.generateCharacter(project.id, genInstruction.trim())
+            const c = result.character || {}
+            setCharacterForm({
+                id: '', name: c.name || '', role: c.role || '配角', profile: c.profile || '',
+                status: c.status === 'dead' ? 'dead' : c.status === 'unknown' ? 'unknown' : 'alive',
+                state_rows: rowsFromState(c.current_state), effective_chapter: '',
+            })
+            setModal('character')
+            flash(result.is_demo ? '已生成演示配角，确认后保存；配置通用 API 可按世界观生成专属配角' : '配角候选已生成，请确认或修改后保存')
+        }),
+    )
     const saveCharacter = () => run('character', async () => {
         if (!project || !characterForm.name.trim()) throw new Error('请填写人物名称')
         const current_state = stateFromRows(characterForm.state_rows)
@@ -488,6 +539,7 @@ function App() {
         {combo: 'mod+enter', handler: () => adoptReady && adoptPreview()},
         {
             combo: 'escape', handler: () => {
+                if (modelConfirm) return
                 if (inputModal && !busy) setInputModal(null)
             }
         },
@@ -694,6 +746,7 @@ function App() {
         <InputModal state={inputModal} busy={busy}
                     onValue={value => setInputModal(current => current && {...current, value})}
                     onCancel={() => setInputModal(null)} onSubmit={submitInputModal}/>
+        <ModelConfirmDialog request={modelConfirm} onCancel={() => setModelConfirm(null)}/>
         <Toaster position="bottom-right" richColors/>
     </TooltipProvider>
 }

@@ -53,7 +53,7 @@ export default function ChapterDesk(p: Props) {
     const wordCount = formatNumber(bodyWords)
     const minutes = Math.max(1, Math.round(bodyWords / 300))
     return <section
-        className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-panel shadow-[0_16px_44px_rgba(0,0,0,.24)]">
+        className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-line bg-panel shadow-[0_16px_44px_rgba(0,0,0,.24)]">
         {/* hero 头区：章节定位 + 保存入口 */}
         <header className="hero-banner relative flex items-center gap-5 border-b border-line px-7 py-6">
             <div aria-hidden
@@ -80,7 +80,7 @@ export default function ChapterDesk(p: Props) {
              className="flex items-center gap-1.5 border-b border-line px-6">
             {TABS.map(([key, label]) => (
                 <button key={key} type="button" role="tab" aria-selected={tab === key}
-                        className={cn('relative h-10 rounded-lg px-4 text-[13px] font-medium transition-colors',
+                        className={cn('relative h-10 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium transition-colors sm:px-4 sm:text-[13px]',
                             tab === key
                                 ? 'bg-primary/15 text-foreground after:absolute after:inset-x-3.5 after:-bottom-px after:h-[3px] after:rounded-full after:bg-primary'
                                 : 'text-muted-foreground hover:bg-white/[0.04] hover:text-foreground')}

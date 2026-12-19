@@ -1,14 +1,19 @@
-import {useEffect, useState} from 'react'
+import {useEffect, useMemo, useState} from 'react'
 import type {FormEvent} from 'react'
-import {ChevronDown, Pencil, Plus, Trash2} from 'lucide-react'
-import {AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle} from '@/components/ui/alert-dialog'
-import {Badge} from '@/components/ui/badge'
+import {AlertCircle, LoaderCircle, Pencil, Plus, Search, Trash2} from 'lucide-react'
+import {
+    AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+    AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import {Button} from '@/components/ui/button'
+import {Dialog, DialogContent, DialogHeader, DialogTitle} from '@/components/ui/dialog'
+import MarkdownContent from '@/components/ui/markdown-content'
 import {api} from '@/lib/api'
 import {cn} from '@/lib/utils'
 import type {Methodology} from '@/lib/types'
 
-const fieldClass = 'w-full rounded-md border border-input bg-panel-raised px-3 py-2 text-sm leading-relaxed focus-visible:outline-2 focus-visible:outline-ring'
+const fieldClass = 'w-full rounded-[9px] border border-input bg-panel px-3 py-2.5 text-[13px] leading-relaxed outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20'
+const fieldLabel = 'text-xs text-foreground/80'
 
 type Draft = {
     title: string;
@@ -29,7 +34,7 @@ const EMPTY_DRAFT: Draft = {title: '', category: '自定义方法', genres: '', 
 
 const toPayload = (draft: Draft) => ({
     title: draft.title.trim(),
-    category: draft.category.trim(),
+    category: draft.category.trim() || '自定义方法',
     summary: draft.summary.trim(),
     source_note: draft.source_note.trim(),
     content: draft.content,
@@ -45,160 +50,70 @@ function Form({initial, submitLabel, busy, onSubmit, onCancel}: {
     onCancel: () => void
 }) {
     const [draft, setDraft] = useState(initial)
-    return <form onSubmit={(e: FormEvent) => { e.preventDefault(); onSubmit(draft) }} className="space-y-3">
-        <fieldset disabled={busy} className="space-y-3">
-            <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-muted-foreground">标题</span>
-                    <input required maxLength={120} value={draft.title} className={fieldClass}
-                           onChange={e => setDraft({...draft, title: e.target.value})}/>
-                </label>
-                <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-muted-foreground">分类</span>
-                    <input maxLength={60} value={draft.category} className={fieldClass}
-                           onChange={e => setDraft({...draft, category: e.target.value})}/>
-                </label>
-            </div>
-            <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-muted-foreground">适用题材（顿号或逗号分隔，留空表示通用）</span>
-                <input value={draft.genres} className={fieldClass} placeholder="例如 修仙、玄幻"
-                       onChange={e => setDraft({...draft, genres: e.target.value})}/>
+    return <form onSubmit={(e: FormEvent) => { e.preventDefault(); onSubmit(draft) }}>
+        <fieldset disabled={busy} className="grid gap-3.5 sm:grid-cols-2">
+            <label className="flex flex-col gap-1.5">
+                <span className={fieldLabel}>方法名称</span>
+                <input required maxLength={120} value={draft.title} className={fieldClass}
+                       onChange={e => setDraft({...draft, title: e.target.value})}/>
             </label>
-            <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-muted-foreground">一句话说明</span>
+            <label className="flex flex-col gap-1.5">
+                <span className={fieldLabel}>分类</span>
+                <input maxLength={60} value={draft.category} className={fieldClass}
+                       onChange={e => setDraft({...draft, category: e.target.value})}/>
+            </label>
+            <label className="flex flex-col gap-1.5 sm:col-span-2">
+                <span className={fieldLabel}>一句话说明</span>
                 <input maxLength={200} value={draft.summary} className={fieldClass}
                        onChange={e => setDraft({...draft, summary: e.target.value})}/>
             </label>
-            <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-muted-foreground">创作指导</span>
-                <textarea rows={10} maxLength={12000} required value={draft.content} className={fieldClass + ' font-serif'}
+            <label className="flex flex-col gap-1.5 sm:col-span-2">
+                <span className={fieldLabel}>适用题材（顿号或逗号分隔，留空表示全部题材）</span>
+                <input value={draft.genres} className={fieldClass} placeholder="例如 修仙、玄幻"
+                       onChange={e => setDraft({...draft, genres: e.target.value})}/>
+            </label>
+            <label className="flex flex-col gap-1.5 sm:col-span-2">
+                <span className={fieldLabel}>创作指导（Markdown，可用 ## 分节）</span>
+                <textarea rows={12} maxLength={12000} required value={draft.content}
+                          className={`${fieldClass} min-h-64 resize-y font-mono leading-7`}
+                          placeholder={'## 设计目标\n\n说明这个方法要解决的问题。\n\n## 使用方式\n\n给出可执行的步骤与检查标准。'}
                           onChange={e => setDraft({...draft, content: e.target.value})}/>
             </label>
-            <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-muted-foreground">来源说明（可选）</span>
+            <label className="flex flex-col gap-1.5">
+                <span className={fieldLabel}>来源说明（可选）</span>
                 <input maxLength={200} value={draft.source_note} className={fieldClass}
                        onChange={e => setDraft({...draft, source_note: e.target.value})}/>
             </label>
-            <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={draft.enabled} onChange={e => setDraft({...draft, enabled: e.target.checked})}/>
+            <label className="flex items-center gap-2 self-end pb-2 text-[13px]">
+                <input type="checkbox" checked={draft.enabled} className="size-4 accent-[var(--primary)]"
+                       onChange={e => setDraft({...draft, enabled: e.target.checked})}/>
                 <span>启用（生成时注入上下文）</span>
             </label>
-            <div className="flex gap-2">
+            <div className="sticky bottom-0 z-10 flex justify-end gap-2 border-t border-line bg-panel px-0.5 pb-0.5 pt-3.5 sm:col-span-2">
+                <Button type="button" variant="outline" size="sm" onClick={onCancel}>取消</Button>
                 <Button type="submit" size="sm" disabled={busy || !draft.title.trim() || !draft.content.trim()}>
+                    {busy && <LoaderCircle className="animate-spin" size={14}/>}
                     {busy ? '正在保存…' : submitLabel}
                 </Button>
-                <Button type="button" variant="outline" size="sm" onClick={onCancel}>取消</Button>
             </div>
         </fieldset>
     </form>
-}
-
-function Entry({item, onChange, onDelete}: {
-    item: Methodology;
-    onChange: (item: Methodology) => void;
-    onDelete: (id: string) => void
-}) {
-    const [open, setOpen] = useState(false)
-    const [editing, setEditing] = useState(false)
-    const [busy, setBusy] = useState(false)
-    const [error, setError] = useState('')
-    const [notice, setNotice] = useState('')
-    const [confirmDelete, setConfirmDelete] = useState(false)
-
-    const toggle = async () => {
-        if (busy) return
-        setBusy(true); setError(''); setNotice('')
-        try {
-            onChange(await api.patchMethodology(item.id, {enabled: !item.enabled}) as Methodology)
-            setNotice(item.enabled ? '已停用' : '已启用')
-        } catch (err) {
-            setError(err instanceof Error ? err.message : '操作失败')
-        } finally {
-            setBusy(false)
-        }
-    }
-
-    const save = async (draft: Draft) => {
-        setBusy(true); setError(''); setNotice('')
-        try {
-            onChange(await api.patchMethodology(item.id, toPayload(draft)) as Methodology)
-            setEditing(false)
-            setNotice('已保存')
-        } catch (err) {
-            setError(err instanceof Error ? err.message : '保存失败')
-        } finally {
-            setBusy(false)
-        }
-    }
-
-    const remove = async () => {
-        setBusy(true); setError(''); setNotice('')
-        try {
-            await api.deleteMethodology(item.id)
-            onDelete(item.id)
-        } catch (err) {
-            setError(err instanceof Error ? err.message : '删除失败')
-            setBusy(false)
-            setConfirmDelete(false)
-        }
-    }
-
-    return <div className="rounded-lg border border-line bg-panel">
-        <div className="flex items-center gap-2 px-4 py-3">
-            <button type="button" onClick={() => setOpen(o => !o)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
-                <ChevronDown size={15} className={cn('shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')}/>
-                <span className="min-w-0 flex-1">
-                    <strong className="block truncate font-serif">{item.title}</strong>
-                    <small className="block truncate text-xs text-muted-foreground">{item.summary}</small>
-                </span>
-            </button>
-            <Badge variant="outline"
-                   className={cn('shrink-0 text-[11px]', item.enabled ? 'border-moss/40 text-moss' : 'text-muted-foreground')}>
-                {item.enabled ? '已启用' : '已停用'}
-            </Badge>
-            <Button variant="outline" size="sm" disabled={busy} onClick={toggle}>
-                {item.enabled ? '停用' : '启用'}
-            </Button>
-            <Button variant="ghost" size="icon" title="编辑" disabled={busy}
-                    onClick={() => { setEditing(true); setOpen(true); setError(''); setNotice('') }}>
-                <Pencil size={15}/>
-            </Button>
-            <Button variant="ghost" size="icon" title="删除" disabled={busy}
-                    onClick={() => setConfirmDelete(true)}>
-                <Trash2 size={15}/>
-            </Button>
-        </div>
-        {open && <div className="space-y-3 border-t border-line px-4 py-3">
-            {error && <p role="alert" className="text-xs text-danger">{error}</p>}
-            {notice && <p role="status" className="text-xs text-moss">{notice}</p>}
-            {item.genres.length > 0 && <p className="text-xs text-muted-foreground">适用题材：{item.genres.join('、')}</p>}
-            {item.source_note && <p className="text-xs text-muted-foreground">{item.source_note}</p>}
-            {editing
-                ? <Form initial={toDraft(item)} submitLabel="保存" busy={busy} onSubmit={save} onCancel={() => setEditing(false)}/>
-                : <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-panel-raised px-3 py-2.5 font-serif text-[13px] leading-relaxed">{item.content}</pre>}
-        </div>}
-        <AlertDialog open={confirmDelete} onOpenChange={open => !open && setConfirmDelete(false)}>
-            <AlertDialogContent>
-                <AlertDialogHeader>
-                    <AlertDialogTitle>删除方法「{item.title}」？</AlertDialogTitle>
-                    <AlertDialogDescription>删除后无法恢复，生成时也不再注入该方法的指导。</AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                    <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
-                    <AlertDialogAction variant="destructive" disabled={busy} onClick={remove}>删除</AlertDialogAction>
-                </AlertDialogFooter>
-            </AlertDialogContent>
-        </AlertDialog>
-    </div>
 }
 
 export default function MethodologyLibrary() {
     const [items, setItems] = useState<Methodology[] | null>(null)
     const [error, setError] = useState('')
     const [attempt, setAttempt] = useState(0)
+    const [query, setQuery] = useState('')
+    const [selectedId, setSelectedId] = useState('')
+    const [editingId, setEditingId] = useState<string | null>(null)
+    const [busyId, setBusyId] = useState('')
+    const [actionError, setActionError] = useState('')
+    const [notice, setNotice] = useState('')
+    const [confirmDelete, setConfirmDelete] = useState(false)
     const [creating, setCreating] = useState(false)
-    const [busy, setBusy] = useState(false)
-    const [formError, setFormError] = useState('')
+    const [createBusy, setCreateBusy] = useState(false)
+    const [createError, setCreateError] = useState('')
 
     useEffect(() => {
         const controller = new AbortController()
@@ -213,53 +128,278 @@ export default function MethodologyLibrary() {
         return () => controller.abort()
     }, [attempt])
 
+    const filtered = useMemo(() => {
+        const q = query.trim().toLowerCase()
+        const list = items ?? []
+        if (!q) return list
+        return list.filter(item =>
+            [item.title, item.summary, item.category, item.source_note, item.genres.join(' '), item.content]
+                .join(' ')
+                .toLowerCase()
+                .includes(q))
+    }, [items, query])
+
+    const selected = filtered.find(item => item.id === selectedId) ?? filtered[0] ?? null
+    const editing = !!selected && editingId === selected.id
+    const busy = !!selected && busyId === selected.id
+
+    useEffect(() => {
+        setEditingId(null)
+        setActionError('')
+        setNotice('')
+        setConfirmDelete(false)
+    }, [selected?.id])
+
+    const select = (id: string) => {
+        setSelectedId(id)
+        setEditingId(null)
+        setActionError('')
+        setNotice('')
+    }
+
+    const toggle = async (item: Methodology) => {
+        if (busyId) return
+        setBusyId(item.id); setActionError(''); setNotice('')
+        try {
+            const updated = await api.patchMethodology(item.id, {enabled: !item.enabled}) as Methodology
+            setItems(current => (current ?? []).map(entry => entry.id === updated.id ? updated : entry))
+            setNotice(updated.enabled ? '已启用该方法：符合题材时将注入上下文' : '已停用该方法')
+        } catch (err) {
+            setActionError(err instanceof Error ? err.message : '操作失败')
+        } finally {
+            setBusyId('')
+        }
+    }
+
+    const save = async (item: Methodology, draft: Draft) => {
+        if (busyId) return
+        setBusyId(item.id); setActionError(''); setNotice('')
+        try {
+            const updated = await api.patchMethodology(item.id, toPayload(draft)) as Methodology
+            setItems(current => (current ?? []).map(entry => entry.id === updated.id ? updated : entry))
+            setEditingId(null)
+            setNotice('方法已保存')
+        } catch (err) {
+            setActionError(err instanceof Error ? err.message : '保存失败')
+        } finally {
+            setBusyId('')
+        }
+    }
+
+    const remove = async (item: Methodology) => {
+        if (busyId) return
+        setBusyId(item.id); setActionError(''); setNotice('')
+        try {
+            await api.deleteMethodology(item.id)
+            setItems(current => (current ?? []).filter(entry => entry.id !== item.id))
+            setSelectedId('')
+            setConfirmDelete(false)
+        } catch (err) {
+            setActionError(err instanceof Error ? err.message : '删除失败')
+            setBusyId('')
+            setConfirmDelete(false)
+        }
+    }
+
     const create = async (draft: Draft) => {
-        setBusy(true); setFormError('')
+        if (createBusy) return
+        setCreateBusy(true); setCreateError('')
         try {
             const created = await api.createMethodology(toPayload(draft)) as Methodology
             setItems(current => [...(current ?? []), created])
             setCreating(false)
+            setQuery('')
+            select(created.id)
         } catch (err) {
-            setFormError(err instanceof Error ? err.message : '创建失败')
+            setCreateError(err instanceof Error ? err.message : '创建失败')
         } finally {
-            setBusy(false)
+            setCreateBusy(false)
         }
     }
 
-    const update = (updated: Methodology) =>
-        setItems(current => (current ?? []).map(entry => entry.id === updated.id ? updated : entry))
-    const remove = (id: string) => setItems(current => (current ?? []).filter(entry => entry.id !== id))
-
-    return <div className="mx-auto max-w-4xl px-4 py-6">
-        <div className="mb-6 flex items-end justify-between gap-4">
+    return <div className="mx-auto w-full max-w-[1700px] px-4 py-6 sm:px-6 lg:px-7">
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
             <div>
-                <div className="text-[11px] tracking-widest text-muted-foreground">METHODOLOGY</div>
-                <h1 className="font-serif text-xl">写作方法库</h1>
-                <p className="mt-1 text-sm text-muted-foreground">管理创作方法包，启用后会在生成时注入写作上下文。</p>
+                <div className="wb-eyebrow mb-1.5">METHODOLOGY</div>
+                <h1 className="m-0 font-serif text-[25px] font-semibold tracking-tight">写作方法库</h1>
+                <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-muted-foreground">
+                    管理可复用的创作方法。启用后，会在相关创作任务中按需注入上下文。
+                </p>
+                <div className="wb-scope-note">✦ 当前项目专属 · 也可创建跨题材通用方法</div>
             </div>
-            <Button onClick={() => { setCreating(true); setFormError('') }} disabled={creating}>
+            <Button onClick={() => { setCreating(true); setCreateError('') }} disabled={creating}>
                 <Plus size={15}/>新建方法
             </Button>
         </div>
+
+        <div className="mb-3.5 flex flex-wrap items-center gap-2.5">
+            <div className="relative w-full max-w-[390px]">
+                <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
+                <input aria-label="搜索方法" value={query} onChange={e => setQuery(e.target.value)}
+                       placeholder="搜索方法名称、说明或正文…"
+                       className="h-10 w-full rounded-[10px] border border-line bg-panel pl-9 pr-3 text-[13px] outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20"/>
+            </div>
+            <span className="text-[11px] text-muted-foreground">
+                {items ? `共 ${filtered.length} 项方法` : '正在加载…'}
+            </span>
+        </div>
+
         {error && (
-            <div className="mb-4 flex items-center gap-3 rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm">
+            <div className="mb-4 flex items-center gap-3 rounded-[10px] border border-danger/30 bg-danger/10 px-4 py-3 text-sm">
+                <AlertCircle size={16} className="shrink-0 text-danger"/>
                 <p role="alert" className="flex-1">{error}</p>
                 <Button variant="outline" size="sm" onClick={() => { setError(''); setAttempt(value => value + 1) }}>重试</Button>
             </div>
         )}
-        {creating && (
-            <div className="mb-6 rounded-lg border border-line bg-panel p-4">
-                <h3 className="mb-3 font-serif text-base">新建方法</h3>
-                {formError && <p role="alert" className="mb-3 text-xs text-danger">{formError}</p>}
-                <Form initial={EMPTY_DRAFT} submitLabel="创建方法" busy={busy} onSubmit={create} onCancel={() => setCreating(false)}/>
+
+        {!items && !error && <p role="status" className="text-sm text-muted-foreground">正在加载方法库…</p>}
+
+        {items && (
+            <div className="grid items-stretch gap-4 xl:min-h-[650px] xl:grid-cols-[minmax(300px,390px)_minmax(0,1fr)]">
+                <section className="wb-panel flex flex-col">
+                    <div className="flex items-center justify-between border-b border-line px-4 py-3.5">
+                        <strong className="text-[13px]">创作方法 <small className="ml-1 text-[10px] font-normal text-muted-foreground">· {filtered.length} 项</small></strong>
+                        <small className="text-[10px] text-muted-foreground">选择一项查看详情</small>
+                    </div>
+                    <div className="flex max-h-[330px] flex-1 flex-col gap-1 overflow-y-auto p-1.5 xl:max-h-[690px]">
+                        {filtered.length === 0 && (
+                            <div className="px-4 py-8 text-center text-xs leading-relaxed text-muted-foreground">
+                                {items.length === 0 ? '暂无方法包，点击右上角「新建方法」开始。' : '没有匹配的方法，换个关键词试试。'}
+                            </div>
+                        )}
+                        {filtered.map(item => {
+                            const active = selected?.id === item.id
+                            return <button key={item.id} type="button" onClick={() => select(item.id)}
+                                           className={cn('grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-[10px] border px-3 py-3 text-left transition-colors',
+                                               active
+                                                   ? 'border-primary/25 bg-primary/15'
+                                                   : 'border-transparent hover:bg-white/[0.035]')}>
+                                <span className="min-w-0">
+                                    <b className="block text-[13px] font-semibold leading-normal">{item.title}</b>
+                                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">{item.summary || '尚未填写说明'}</p>
+                                    <span className="mt-2 flex items-center gap-2">
+                                        <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] text-primary/90">{item.category}</span>
+                                        <span className={cn('inline-flex items-center gap-1.5 text-[10px]',
+                                            item.enabled ? 'text-moss' : 'text-muted-foreground')}>
+                                            <i className={cn('size-1.5 rounded-full', item.enabled ? 'bg-moss' : 'bg-muted-foreground/60')}/>
+                                            {item.enabled ? '已启用' : '已停用'}
+                                        </span>
+                                    </span>
+                                </span>
+                                <span className="pt-0.5 text-muted-foreground">›</span>
+                            </button>
+                        })}
+                    </div>
+                </section>
+
+                <section className="wb-panel flex flex-col">
+                    {!selected ? (
+                        <div className="flex flex-1 items-center justify-center px-6 py-16 text-sm text-muted-foreground">
+                            {items.length === 0 ? '暂无方法，创建第一条写作方法后在这里查看详情。' : '没有可展示的方法。'}
+                        </div>
+                    ) : <>
+                        <div className="border-b border-line px-5 pb-4 pt-5 sm:px-6">
+                            <div className="flex flex-wrap items-start justify-between gap-4">
+                                <div className="min-w-0 flex-[1_1_260px]">
+                                    <h2 className="m-0 mb-1.5 font-serif text-[19px] font-semibold tracking-tight">{selected.title}</h2>
+                                    <p className="max-w-[680px] text-xs leading-relaxed text-muted-foreground">
+                                        {selected.summary || '尚未填写说明。'}
+                                    </p>
+                                    <div className="mt-3 flex flex-wrap gap-1.5">
+                                        <span className="rounded-[7px] border border-line bg-panel-raised px-2.5 py-1.5 text-[11px] text-foreground/80">
+                                            <strong className="mr-1 font-semibold">分类</strong>{selected.category || '未分类'}
+                                        </span>
+                                        <span className="rounded-[7px] border border-line bg-panel-raised px-2.5 py-1.5 text-[11px] text-foreground/80">
+                                            <strong className="mr-1 font-semibold">适用题材</strong>{selected.genres.length ? selected.genres.join('、') : '全部题材'}
+                                        </span>
+                                        <span className="rounded-[7px] border border-line bg-panel-raised px-2.5 py-1.5 text-[11px] text-foreground/80">
+                                            <strong className="mr-1 font-semibold">上下文</strong>{selected.enabled ? '生成时注入' : '未注入'}
+                                        </span>
+                                    </div>
+                                </div>
+                                <div className="flex flex-wrap items-center justify-end gap-2">
+                                    <span className={cn('inline-flex items-center gap-1.5 text-[11px]',
+                                        selected.enabled ? 'text-moss' : 'text-muted-foreground')}>
+                                        <i className={cn('size-1.5 rounded-full', selected.enabled ? 'bg-moss' : 'bg-muted-foreground/60')}/>
+                                        {selected.enabled ? '已启用' : '已停用'}
+                                    </span>
+                                    <Button variant="outline" size="sm" disabled={busy} onClick={() => toggle(selected)}>
+                                        {selected.enabled ? '停用' : '启用'}
+                                    </Button>
+                                    <Button variant="outline" size="sm" disabled={busy || editing}
+                                            onClick={() => { setEditingId(selected.id); setActionError(''); setNotice('') }}>
+                                        <Pencil size={14}/>{editing ? '编辑中' : '编辑'}
+                                    </Button>
+                                    <Button variant="ghost" size="icon" className="size-8 text-muted-foreground hover:text-danger"
+                                            title="删除方法" aria-label="删除方法" disabled={busy}
+                                            onClick={() => setConfirmDelete(true)}>
+                                        <Trash2 size={15}/>
+                                    </Button>
+                                </div>
+                            </div>
+                            {actionError && <p role="alert" className="mt-3 text-xs text-danger">{actionError}</p>}
+                            {notice && <p role="status" className="mt-3 text-xs text-moss">{notice}</p>}
+                        </div>
+
+                        {editing ? (
+                            <div className="flex-1 p-5 sm:p-6">
+                                <Form key={selected.id} initial={toDraft(selected)} submitLabel="保存方法" busy={busy}
+                                      onSubmit={draft => save(selected, draft)}
+                                      onCancel={() => { setEditingId(null); setActionError(''); setNotice('') }}/>
+                            </div>
+                        ) : (
+                            <div className="max-w-[960px] flex-1 px-5 pb-7 pt-5 sm:px-6">
+                                {selected.content.trim()
+                                    ? <MarkdownContent content={selected.content} skipFirstH1={selected.title}/>
+                                    : <p className="mb-5 text-sm text-muted-foreground">这条方法还没有填写创作指导。</p>}
+                                <div className="wb-callout">
+                                    使用原则：方法论是写作辅助，不是僵化公式。根据当前题材、剧情阶段和作者意图选择性应用。
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3 text-[11px] text-muted-foreground">
+                            <span>
+                                {selected.is_builtin ? '内置方法' : '项目内方法'}
+                                {selected.source_note ? ` · ${selected.source_note}` : ''}
+                            </span>
+                            <span>{selected.enabled ? '已启用：符合题材时注入上下文' : '已停用：不会注入上下文'}</span>
+                        </div>
+                    </>}
+                </section>
             </div>
         )}
-        {!items && !error && <p role="status" className="text-sm text-muted-foreground">正在加载方法库…</p>}
-        {items?.length === 0 && <p className="text-sm text-muted-foreground">暂无方法包，点击右上角「新建方法」开始。</p>}
-        {!!items?.length && (
-            <section className="space-y-3">
-                {items.map(item => <Entry key={item.id} item={item} onChange={update} onDelete={remove}/>)}
-            </section>
+
+        <Dialog open={creating} onOpenChange={open => { if (!open && !createBusy) setCreating(false) }}>
+            <DialogContent className="sm:max-w-2xl">
+                <DialogHeader>
+                    <span className="wb-eyebrow">NEW METHOD</span>
+                    <DialogTitle className="font-serif">新建方法</DialogTitle>
+                </DialogHeader>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                    方法会作为可复用指导，在启用且符合适用题材时进入创作上下文。
+                </p>
+                {createError && <p role="alert" className="text-xs text-danger">{createError}</p>}
+                <div className="max-h-[65vh] overflow-y-auto pr-1">
+                    <Form initial={EMPTY_DRAFT} submitLabel="创建方法" busy={createBusy}
+                          onSubmit={create} onCancel={() => setCreating(false)}/>
+                </div>
+            </DialogContent>
+        </Dialog>
+
+        {selected && (
+            <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>删除方法「{selected.title}」？</AlertDialogTitle>
+                        <AlertDialogDescription>删除后无法恢复，生成时也不再注入该方法的指导。</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
+                        <AlertDialogAction variant="destructive" disabled={busy} onClick={() => remove(selected)}>删除</AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         )}
     </div>
 }

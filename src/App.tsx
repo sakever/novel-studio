@@ -560,12 +560,13 @@ function App() {
                     </div>
                 </div> : <>
                     {view === 'studio' && (
-                        <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 py-6 xl:flex-row">
+                        <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-6 lg:px-7 xl:flex-row">
                             <div className="flex min-w-0 flex-1 flex-col">
-                                <div className="mb-6 flex items-end justify-between gap-4">
+                                <div className="mb-5 flex items-end justify-between gap-4">
                                     <div>
-                                        <h1 className="font-serif text-xl">{project.title}</h1>
-                                        <p className="mt-1 text-sm text-muted-foreground">
+                                        <div className="wb-eyebrow mb-1.5">CREATIVE WORKSPACE</div>
+                                        <h1 className="m-0 font-serif text-[25px] font-semibold tracking-tight">{project.title}</h1>
+                                        <p className="mt-1.5 text-[13px] text-muted-foreground">
                                             {chapters.length} 章 · {formatNumber(totalWordCount)} 字 · 目标 {percent}%
                                         </p>
                                     </div>
@@ -626,6 +627,7 @@ function App() {
                     )}
                     {view === 'memory' && (
                         <MemoryView memory={memory}
+                                    onGoStudio={() => setView('studio')}
                                     onEditSummary={editSummary}
                                     onUpdateEvent={updateEvent} onDeleteEvent={deleteEvent}
                                     onUpdateForeshadowing={updateForeshadowing} onDeleteForeshadowing={deleteForeshadowing}

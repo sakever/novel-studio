@@ -1,8 +1,9 @@
-import {Clock3, Library, Plus, Users, WandSparkles} from 'lucide-react'
-import {Badge} from '@/components/ui/badge'
+import {useMemo, useState} from 'react'
+import {Pencil, Plus, Search, WandSparkles} from 'lucide-react'
 import {Button} from '@/components/ui/button'
+import MarkdownContent from '@/components/ui/markdown-content'
 import {cn} from '@/lib/utils'
-import type {Character, Entity, Memory} from '@/lib/types'
+import type {Character, Entity, HistoryEntry, Memory} from '@/lib/types'
 
 type Props = {
     memory: Memory | null
@@ -11,103 +12,304 @@ type Props = {
     onGenerate: () => void
 }
 
-function HistoryList({history}: { history: any[] | undefined }) {
-    if (!history?.length) return null
-    return <details className="text-xs text-muted-foreground">
-        <summary className="cursor-pointer hover:text-foreground">状态历史 · {history.length} 条</summary>
-        <div className="mt-2 space-y-1 border-l border-line pl-3">
-            {history.slice(-6).map((h, i) => (
-                <div key={i}>第 {h.chapter_number || '—'} 章 · {h.field}：{h.before_value || '未记录'} → {h.after_value}</div>
-            ))}
-        </div>
-    </details>
+type CategoryKey = 'all' | 'character' | 'item' | 'location' | 'faction' | 'skill' | 'other'
+
+type ArchiveRecord = {
+    key: string
+    kind: 'character' | 'entity'
+    id: string
+    name: string
+    category: Exclude<CategoryKey, 'all'>
+    typeLabel: string
+    profile: string
+    statusLabel: string
+    statusTone: 'moss' | 'danger' | 'muted'
+    current_state: Record<string, string>
+    history: HistoryEntry[]
+    raw: Character | Entity
+}
+
+const CATEGORY_LABEL: Record<CategoryKey, string> = {
+    all: '全部档案',
+    character: '人物',
+    item: '物品',
+    location: '地点',
+    faction: '势力',
+    skill: '技能 / 功法',
+    other: '其他',
+}
+
+const ENTITY_TYPE_LABEL: Record<string, string> = {
+    item: '物品',
+    location: '地点',
+    faction: '势力',
+    skill: '技能 / 功法',
+    other: '其他',
+}
+
+function characterStatus(status: string): { label: string; tone: ArchiveRecord['statusTone'] } {
+    if (status === 'alive') return {label: '存活', tone: 'moss'}
+    if (status === 'dead') return {label: '死亡', tone: 'danger'}
+    return {label: status || '未知', tone: 'muted'}
+}
+
+function entityStatus(status: string): { label: string; tone: ArchiveRecord['statusTone'] } {
+    if (status === 'active') return {label: '有效', tone: 'moss'}
+    if (status === 'destroyed') return {label: '已毁', tone: 'danger'}
+    if (status === 'inactive') return {label: '停用', tone: 'muted'}
+    return {label: status || '未知', tone: 'muted'}
+}
+
+const toneClass: Record<ArchiveRecord['statusTone'], string> = {
+    moss: 'text-moss',
+    danger: 'text-danger',
+    muted: 'text-foreground/80',
 }
 
 export default function CharactersView(p: Props) {
-    const {characters = [], entities = [], events = []} = p.memory || {}
-    return <div className="mx-auto max-w-5xl px-4 py-6">
-        <div className="mb-6 flex items-end justify-between gap-4">
-            <div>
-                <div className="text-[11px] tracking-widest text-muted-foreground">ENTITY INDEX</div>
-                <h1 className="font-serif text-xl">人物与实体</h1>
-                <p className="mt-1 text-sm text-muted-foreground">为重要角色、物品和地点建立稳定身份。状态变化由章节事件驱动。</p>
+    const {characters = [], entities = []} = p.memory || {}
+    const [category, setCategory] = useState<CategoryKey>('all')
+    const [query, setQuery] = useState('')
+    const [selectedKey, setSelectedKey] = useState('')
+
+    const records = useMemo<ArchiveRecord[]>(() => {
+        const characterRecords = characters.map((c): ArchiveRecord => {
+            const status = characterStatus(c.status)
+            return {
+                key: `char:${c.id}`,
+                kind: 'character',
+                id: c.id,
+                name: c.name,
+                category: 'character',
+                typeLabel: c.role || '人物',
+                profile: c.profile || '',
+                statusLabel: status.label,
+                statusTone: status.tone,
+                current_state: c.current_state || {},
+                history: c.history || [],
+                raw: c,
+            }
+        })
+        const entityRecords = entities.map((e): ArchiveRecord => {
+            const type: Exclude<CategoryKey, 'all'> = ENTITY_TYPE_LABEL[e.entity_type]
+                ? e.entity_type as Exclude<CategoryKey, 'all'>
+                : 'other'
+            const status = entityStatus(e.status)
+            return {
+                key: `ent:${e.id}`,
+                kind: 'entity',
+                id: e.id,
+                name: e.name,
+                category: type,
+                typeLabel: ENTITY_TYPE_LABEL[type],
+                profile: e.profile || '',
+                statusLabel: status.label,
+                statusTone: status.tone,
+                current_state: e.current_state || {},
+                history: e.history || [],
+                raw: e,
+            }
+        })
+        return [...characterRecords, ...entityRecords]
+    }, [characters, entities])
+
+    const countOf = (key: CategoryKey) =>
+        key === 'all' ? records.length : records.filter(record => record.category === key).length
+
+    const categories = useMemo<CategoryKey[]>(() => {
+        const base: CategoryKey[] = ['all', 'character', 'item', 'location', 'faction', 'skill']
+        if (records.some(record => record.category === 'other')) base.push('other')
+        return base
+    }, [records])
+
+    const filtered = useMemo(() => {
+        const q = query.trim().toLowerCase()
+        return records.filter(record => {
+            if (category !== 'all' && record.category !== category) return false
+            if (!q) return true
+            const haystack = [
+                record.name, record.typeLabel, record.profile, record.statusLabel,
+                ...Object.entries(record.current_state).flat(),
+            ].join(' ').toLowerCase()
+            return haystack.includes(q)
+        })
+    }, [records, category, query])
+
+    const selected = filtered.find(record => record.key === selectedKey) ?? filtered[0] ?? null
+
+    const stateEntries = selected ? Object.entries(selected.current_state || {}) : []
+    const stats = selected ? [
+        {label: selected.kind === 'character' ? '角色定位' : '档案类型', value: selected.kind === 'character' ? (selected.raw as Character).role || '未分类' : selected.typeLabel},
+        {label: '当前状态', value: selected.statusLabel, tone: selected.statusTone},
+        ...stateEntries.slice(0, 1).map(([key, value]) => ({label: key, value: String(value)})),
+    ].slice(0, 3) : []
+
+    const history = selected
+        ? [...(selected.history || [])].sort((a, b) => (b.chapter_number ?? 0) - (a.chapter_number ?? 0))
+        : []
+
+    const profile = selected?.profile.trim() || ''
+    const profileHasHeadings = /^#{1,3}\s+/m.test(profile)
+
+    const edit = (record: ArchiveRecord) => {
+        if (record.kind === 'character') p.onEditCharacter(record.raw as Character)
+        else p.onEditEntity(record.raw as Entity)
+    }
+
+    return <div className="mx-auto w-full max-w-[1700px] px-4 py-6 sm:px-6 lg:px-7">
+        <div className="mb-5">
+            <div className="wb-eyebrow mb-1.5">STORY ENTITIES</div>
+            <h1 className="m-0 font-serif text-[25px] font-semibold tracking-tight">人物与实体</h1>
+            <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-muted-foreground">
+                管理人物、物品、地点和势力的身份、状态与关系。状态变化由章节事件驱动。
+            </p>
+        </div>
+
+        <div className="mb-3.5 flex flex-wrap items-center gap-2.5">
+            <div className="relative w-full max-w-[390px]">
+                <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
+                <input aria-label="搜索档案" value={query} onChange={e => setQuery(e.target.value)}
+                       placeholder="搜索人物、物品、地点或势力…"
+                       className="h-10 w-full rounded-[10px] border border-line bg-panel pl-9 pr-3 text-[13px] outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20"/>
             </div>
-            <div className="flex gap-2">
-                <Button variant="outline" onClick={p.onGenerate}><WandSparkles size={16}/>AI 生成配角</Button>
-                <Button variant="outline" onClick={() => p.onEditEntity()}><Plus size={16}/>新增实体</Button>
-                <Button onClick={() => p.onEditCharacter()}><Plus size={16}/>新增人物</Button>
+            <span className="text-[11px] text-muted-foreground">共 {records.length} 份档案</span>
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+                <Button variant="outline" size="sm" onClick={p.onGenerate}>
+                    <WandSparkles size={14}/>AI 生成配角
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => p.onEditEntity()}>
+                    <Plus size={14}/>新增实体
+                </Button>
+                <Button size="sm" onClick={() => p.onEditCharacter()}>
+                    <Plus size={14}/>新增人物
+                </Button>
             </div>
         </div>
 
-        <div className="mb-8 grid grid-cols-3 gap-4">
-            {[[Users, characters.length, '人物档案'], [Library, entities.length, '物品 / 地点 / 势力'], [Clock3, events.length, '已确认事件']].map(([Icon, n, label]: any, i) => (
-                <div key={i} className="flex items-center gap-3 rounded-lg border border-line bg-panel px-4 py-3">
-                    <Icon size={17} className="text-primary"/>
-                    <b className="font-serif text-lg">{n}</b>
-                    <small className="text-xs text-muted-foreground">{label}</small>
+        <div className="grid items-stretch gap-3.5 xl:min-h-[650px] xl:grid-cols-[190px_280px_minmax(0,1fr)] 2xl:grid-cols-[220px_330px_minmax(0,1fr)]">
+            <section className="wb-panel">
+                <div className="border-b border-line px-4 py-3.5">
+                    <strong className="text-[13px]">档案分类</strong>
                 </div>
-            ))}
-        </div>
+                <div className="flex gap-1 overflow-x-auto p-2.5 xl:flex-col xl:overflow-visible">
+                    {categories.map(key => {
+                        const active = category === key
+                        return <button key={key} type="button" onClick={() => setCategory(key)}
+                                       aria-pressed={active}
+                                       className={cn('flex shrink-0 items-center justify-between gap-3 rounded-lg px-2.5 py-2.5 text-left text-xs transition-colors',
+                                           active ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:bg-primary/10 hover:text-foreground')}>
+                            <span>{CATEGORY_LABEL[key]}</span>
+                            <span className="text-[10px] opacity-70">{countOf(key)}</span>
+                        </button>
+                    })}
+                </div>
+            </section>
 
-        <h3 className="mb-3 font-serif text-base">人物档案</h3>
-        {characters.length === 0 ? (
-            <div className="mb-8 rounded-lg border border-dashed border-line px-4 py-6 text-sm text-muted-foreground">
-                还没有人物档案。创建人物，或在章节记忆提案审核后纳入人物。
-            </div>
-        ) : (
-            <div className="mb-8 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {characters.map(c => (
-                    <div key={c.id} className="flex gap-3 rounded-lg border border-line bg-panel p-4">
-                        <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/10 font-serif text-lg text-primary">
-                            {c.name.slice(0, 1)}
+            <section className="wb-panel flex flex-col">
+                <div className="flex items-center justify-between border-b border-line px-4 py-3.5">
+                    <strong className="text-[13px]">{CATEGORY_LABEL[category]}档案</strong>
+                    <small className="text-[10px] text-muted-foreground">{filtered.length} 份</small>
+                </div>
+                <div className="max-h-[300px] flex-1 overflow-y-auto xl:max-h-[690px]">
+                    {filtered.length === 0 && (
+                        <div className="px-4 py-8 text-center text-xs leading-relaxed text-muted-foreground">
+                            {records.length === 0
+                                ? '还没有档案。创建人物或实体，或在章节记忆提案审核后纳入。'
+                                : '没有匹配的档案，换个关键词或分类试试。'}
                         </div>
-                        <div className="min-w-0 flex-1 space-y-2 text-sm">
-                            <div className="flex items-center gap-2">
-                                <b className="truncate">{c.name}</b>
-                                <Badge variant="outline"
-                                       className={cn('shrink-0 text-[11px]',
-                                           c.status === 'alive' ? 'border-moss/40 text-moss' : 'border-danger/40 text-danger')}>
-                                    {c.status === 'alive' ? '存活' : c.status === 'dead' ? '死亡' : c.status}
-                                </Badge>
+                    )}
+                    {filtered.map(record => {
+                        const active = selected?.key === record.key
+                        return <button key={record.key} type="button" onClick={() => setSelectedKey(record.key)}
+                                       className={cn('block w-full border-b border-line/60 px-3.5 py-3 text-left transition-colors',
+                                           active ? 'bg-primary/15' : 'hover:bg-primary/10')}>
+                            <b className="block truncate text-xs font-semibold">{record.name}</b>
+                            <small className="mt-1 block truncate text-[10px] text-muted-foreground">
+                                {record.typeLabel} · {record.statusLabel}
+                            </small>
+                        </button>
+                    })}
+                </div>
+            </section>
+
+            <section className="wb-panel flex flex-col">
+                {!selected ? (
+                    <div className="flex flex-1 items-center justify-center px-6 py-16 text-center text-sm text-muted-foreground">
+                        {records.length === 0 ? '选择或新建一份档案，在这里查看身份、状态与时间线。' : '没有可展示的档案。'}
+                    </div>
+                ) : (
+                    <div className="p-5 sm:p-6">
+                        <div className="flex flex-wrap items-center gap-3.5 border-b border-line pb-5">
+                            <div className="grid size-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-primary/50 to-primary/15 font-serif text-xl text-foreground">
+                                {selected.name.slice(0, 1)}
                             </div>
-                            <small className="block text-xs text-muted-foreground">{c.role || '未分类'}</small>
-                            <p className="line-clamp-3 text-foreground/85">{c.profile || '尚未补充人物描述。'}</p>
-                            {Object.entries(c.current_state || {}).length > 0 &&
-                                <div className="flex flex-wrap gap-1.5">
-                                    {Object.entries(c.current_state).slice(0, 4).map(([k, v]) => (
-                                        <span key={k} className="rounded bg-white/5 px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                                            {k}：{String(v)}
-                                        </span>
-                                    ))}
-                                </div>}
-                            <HistoryList history={c.history}/>
-                            <Button variant="outline" size="sm" onClick={() => p.onEditCharacter(c)}>编辑档案</Button>
+                            <div className="min-w-0 flex-1">
+                                <h2 className="m-0 mb-1.5 font-serif text-[17px] font-semibold">{selected.name}</h2>
+                                <p className="text-xs text-muted-foreground">
+                                    {selected.kind === 'character' ? (selected.raw as Character).role || '未分类角色' : selected.typeLabel}
+                                    {' · '}
+                                    {selected.statusLabel}
+                                </p>
+                            </div>
+                            <Button variant="outline" size="sm" onClick={() => edit(selected)}>
+                                <Pencil size={14}/>编辑档案
+                            </Button>
                         </div>
-                    </div>
-                ))}
-            </div>
-        )}
 
-        <h3 className="mb-3 font-serif text-base">重要实体</h3>
-        {entities.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-line px-4 py-6 text-sm text-muted-foreground">
-                暂无独立实体档案。已批准的记忆提案可以自动创建物品等实体条目。
-            </div>
-        ) : (
-            <div className="space-y-2">
-                {entities.map(e => (
-                    <div key={e.id} className="rounded-lg border border-line bg-panel px-4 py-3 text-sm">
-                        <div className="flex flex-wrap items-center gap-3">
-                            <Badge className="shrink-0 bg-white/5 text-[11px] text-muted-foreground">{e.entity_type}</Badge>
-                            <b>{e.name}</b>
-                            <span className="min-w-0 flex-1 truncate text-muted-foreground">{e.profile}</span>
-                            <small className="text-xs text-muted-foreground">{e.status}</small>
-                            <Button variant="outline" size="sm" onClick={() => p.onEditEntity(e)}>编辑</Button>
+                        <div className="my-4 grid grid-cols-3 gap-2.5">
+                            {stats.map((stat, i) => (
+                                <div key={i} className="rounded-[10px] border border-line bg-panel-raised px-3 py-3">
+                                    <small className="block text-[10px] text-muted-foreground">{stat.label}</small>
+                                    <b className={cn('mt-1.5 block truncate text-sm', stat.tone ? toneClass[stat.tone] : '')}>{stat.value}</b>
+                                </div>
+                            ))}
                         </div>
-                        <HistoryList history={e.history}/>
+
+                        {profileHasHeadings ? (
+                            <MarkdownContent content={profile}/>
+                        ) : (
+                            <section className="doc-section">
+                                <h3>{selected.kind === 'character' ? '人物简介' : '档案描述'}</h3>
+                                <p>{profile || '尚未补充档案描述。'}</p>
+                            </section>
+                        )}
+
+                        <section className="doc-section">
+                            <h3>当前状态</h3>
+                            {stateEntries.length === 0 ? (
+                                <p className="text-muted-foreground">尚未记录状态项，可通过编辑档案或批准记忆提案补充。</p>
+                            ) : (
+                                <div className="grid gap-2 sm:grid-cols-2">
+                                    {stateEntries.map(([key, value]) => (
+                                        <div key={key} className="rounded-[10px] border border-line bg-panel-raised px-3 py-2.5">
+                                            <small className="block text-[10px] text-muted-foreground">{key}</small>
+                                            <span className="mt-1 block text-xs text-foreground/90">{String(value)}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </section>
+
+                        <section className="doc-section">
+                            <h3>状态变化时间线</h3>
+                            {history.length === 0 ? (
+                                <p className="text-muted-foreground">暂无状态变化记录。</p>
+                            ) : (
+                                <div className="wb-timeline">
+                                    {history.map((entry, i) => (
+                                        <div key={i} className="wb-timeline-item">
+                                            <b className="text-[11px]">{entry.chapter_number != null ? `第 ${entry.chapter_number} 章` : '人工修订'} · {entry.field}</b>
+                                            <small className="mt-1 block text-[10px] leading-relaxed text-muted-foreground">
+                                                {entry.before_value || '未记录'} → {entry.after_value || '未说明'}
+                                            </small>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </section>
                     </div>
-                ))}
-            </div>
-        )}
+                )}
+            </section>
+        </div>
     </div>
 }

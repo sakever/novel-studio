@@ -26,7 +26,7 @@ const STATUS_LABEL: Record<string, string> = {
     planning: '规划中', draft: '正文草稿', reviewed: '已审阅', published: '已定稿',
 }
 
-const railCard = 'rounded-2xl border border-line bg-panel p-4'
+const railCard = 'wb-panel p-4'
 const lineLabel = 'text-xs text-muted-foreground'
 const lineValue = 'text-xs font-medium text-foreground/90'
 

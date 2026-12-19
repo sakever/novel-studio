@@ -289,7 +289,7 @@ function buildContext(projectId: string, currentChapterId: string | null, query 
     const current = currentChapterId ? one('SELECT * FROM chapters WHERE id=? AND project_id=?', currentChapterId, projectId) : undefined
     const before = current?.number ?? 1e9
     const summaries = all('SELECT number,title,summary FROM chapters WHERE project_id=? AND number<? AND summary<>\'\' ORDER BY number DESC LIMIT 10', projectId, before).reverse()
-    const recent = all('SELECT number,title,body FROM chapters WHERE project_id=? AND number<? AND body<>\'\' ORDER BY number DESC LIMIT 2', projectId, before).reverse()
+    const recent = all('SELECT number,title,body FROM chapters WHERE project_id=? AND number<? AND body<>\'\' ORDER BY number DESC LIMIT 1', projectId, before).reverse()
     const characters = all(`SELECT id, name, role, profile, current_state_json, status, updated_chapter
                             FROM characters
                             WHERE project_id = ?
@@ -352,7 +352,7 @@ function buildContext(projectId: string, currentChapterId: string | null, query 
             return `- [${row.entity_type}] ${row.name}（${status}）：${row.profile}；状态=${JSON.stringify(state)}`
         }).join('\n')),
         section('最近十章摘要（按时间顺序）', summaries.map(row => `- 第 ${row.number} 章《${row.title}》：${row.summary}`).join('\n')),
-        section('最近两章正文片段（衔接语感）', recent.map(row => `### 第 ${row.number} 章《${row.title}》\n${String(row.body || '').slice(-3500)}`).join('\n\n')),
+        section('最近一章正文片段（衔接语感）', recent.map(row => `### 第 ${row.number} 章《${row.title}》\n${String(row.body || '').slice(-3500)}`).join('\n\n')),
         section('尚未回收的伏笔', foreshadows.map(row => `- ${row.label}（第 ${row.introduced_chapter} 章引入，状态=${row.status}）：${row.description}；计划：${row.planned_payoff}`).join('\n')),
         section('近期已确认事件', events.reverse().map(row => `- 第 ${row.chapter_number} 章 [${row.event_type}] ${row.subject_id}：${row.description}（故事时间：${row.story_time || '未注明'}）`).join('\n')),
         section('人物知识边界（谁知道什么）', knowledge.reverse().map(row => `- ${row.character_name} 在第 ${row.chapter_number} 章得知：${row.fact}；来源：${row.source || '未注明'}；确定性：${row.certainty}`).join('\n')),

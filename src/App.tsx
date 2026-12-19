@@ -605,8 +605,9 @@ function App() {
                                                              fillResult={fillResult}
                                                              onApplyFill={applyFill} onCopyFill={copyFill}/>}
                                 <SearchRail busy={busy} onSearch={onSearch}
-                                            onChoose={id => {
-                                                const found = chapters.find(c => c.id === id)
+                                            onChoose={r => {
+                                                const found = chapters.find(c => c.id === r.chapter_id)
+                                                    || (r.chapter_number != null ? chapters.find(c => c.number === r.chapter_number) : undefined)
                                                 if (found && found.id !== chapter?.id) chooseChapter(found)
                                             }}/>
                             </div>

@@ -2,6 +2,7 @@ import {createHash, randomUUID} from 'node:crypto'
 import {existsSync, readFileSync, mkdirSync, writeFileSync, readdirSync, unlinkSync, rmSync} from 'node:fs'
 import path from 'node:path'
 import {DATA_DIR, PROJECTS_DIR, all, one, run, transaction, type SqlRow} from './db'
+import {analyzeQuery, searchProject} from './search'
 
 const ROOT = process.cwd()
 const now = () => new Date().toISOString()
@@ -268,46 +269,19 @@ function stateBefore(row: SqlRow, kind: 'character' | 'entity', chapterNumber: n
     return ['未确认', state]
 }
 
-function searchChapterRows(projectId: string, query: string, beforeNumber?: number, limit = 5) {
-    const terms = [...query.matchAll(/[A-Za-z0-9_]+|[\u4e00-\u9fff]+/g)].map(match => match[0]).filter(term => term.length > 1).slice(0, 10)
-    if (!terms.length) return []
-    const ftsTerms: string[] = []
-    for (const term of terms) {
-        if (/^[\u4e00-\u9fff]+$/.test(term) && term.length > 3) {
-            for (let i = 0; i < term.length - 2; i++) ftsTerms.push(term.slice(i, i + 3))
-        } else if (term.length >= 3) ftsTerms.push(term)
-    }
-    const clauses: string[] = []
-    const params: any[] = [projectId]
-    if (beforeNumber !== undefined) params.push(beforeNumber)
-    if (ftsTerms.length) {
-        const ftsQuery = [...new Set(ftsTerms)].slice(0, 15).map(t => `"${t.replaceAll('"', '')}"`).join(' OR ')
-        clauses.push(`id IN (SELECT chapter_id FROM chapter_fts WHERE chapter_fts MATCH ? AND project_id=?)`)
-        params.push(ftsQuery, projectId)
-    }
-    for (const term of terms) {
-        const like = `%${term}%`
-        clauses.push('(title LIKE ? OR outline LIKE ? OR body LIKE ? OR summary LIKE ?)')
-        params.push(like, like, like, like)
-    }
-    if (!clauses.length) return []
-    const numberFilter = beforeNumber === undefined ? '' : ' AND number<?'
-    const finalParams = [...params, limit]
-    // Use LIKE-only fallback when the local SQLite build lacks the trigram tokenizer.
+function chapterIntentQuery(chapter: SqlRow) {
+    let outline = String(chapter.outline || '')
     try {
-        return all(`SELECT id, number, title, summary, status, word_count
-                    FROM chapters
-                    WHERE project_id = ?${numberFilter} AND (${clauses.join(' OR ')})
-                    ORDER BY number DESC LIMIT ?`, ...finalParams)
-    } catch {
-        const likeClauses = terms.map(() => '(title LIKE ? OR outline LIKE ? OR body LIKE ? OR summary LIKE ?)')
-        const likeParams = terms.flatMap(term => Array(4).fill(`%${term}%`))
-        const base = beforeNumber === undefined ? [projectId] : [projectId, beforeNumber]
-        return all(`SELECT id, number, title, summary, status, word_count
-                    FROM chapters
-                    WHERE project_id = ?${numberFilter} AND (${likeClauses.join(' OR ')})
-                    ORDER BY number DESC LIMIT ?`, ...base, ...likeParams, limit)
+        const parsed = JSON.parse(outline)
+        if (parsed && typeof parsed === 'object') {
+            const beats = Array.isArray(parsed.beats) ? parsed.beats : []
+            outline = [parsed.goal, ...beats, parsed.ending]
+                .filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
+                .join(' ')
+        }
+    } catch { /* plain-text outline */
     }
+    return `${chapter.title || ''} ${outline}`.trim()
 }
 
 function buildContext(projectId: string, currentChapterId: string | null, query = '', opts: {methodology?: boolean; outline?: boolean} = {}) {
@@ -332,26 +306,34 @@ function buildContext(projectId: string, currentChapterId: string | null, query 
                                                                                            WHERE h.entity_id = entities.id
                                                                                              AND h.chapter_number < ?))
                           ORDER BY updated_at DESC LIMIT 30`, projectId, before, before)
-    const foreshadows = all(`SELECT label, description, introduced_chapter, planned_payoff, status
+    const foreshadows = all(`SELECT id, label, description, introduced_chapter, planned_payoff, status
                              FROM foreshadowings
                              WHERE project_id = ?
                                AND introduced_chapter < ?
                                AND COALESCE(updated_chapter, introduced_chapter) < ?
                                AND status NOT IN ('paid_off', 'abandoned')
                              ORDER BY introduced_chapter LIMIT 40`, projectId, before, before)
-    const events = all(`SELECT chapter_number, event_type, subject_id, description, story_time
+    const events = all(`SELECT id, chapter_number, event_type, subject_id, description, story_time
                         FROM events
                         WHERE project_id = ?
                           AND canon_status = 'confirmed'
                           AND chapter_number < ?
                         ORDER BY chapter_number DESC LIMIT 35`, projectId, before)
-    const knowledge = all(`SELECT chapter_number, character_name, fact, source, certainty
+    const knowledge = all(`SELECT id, chapter_number, character_name, fact, source, certainty
                            FROM knowledge_changes
                            WHERE project_id = ?
                              AND canon_status = 'confirmed'
                              AND chapter_number < ?
                            ORDER BY chapter_number DESC LIMIT 60`, projectId, before)
-    const retrieved = searchChapterRows(projectId, query, before, 5)
+    const exclude = {
+        chapterNumbers: new Set<number>([...summaries.map(row => Number(row.number)), ...recent.map(row => Number(row.number))]),
+        eventIds: new Set<string>(events.map(row => String(row.id))),
+        knowledgeIds: new Set<string>(knowledge.map(row => String(row.id))),
+        foreshadowingIds: new Set<string>(foreshadows.map(row => String(row.id))),
+    }
+    const retrieved = query.trim()
+        ? searchProject(projectId, query, {mode: 'context', beforeNumber: before, limit: 6, exclude})
+        : []
     const section = (title: string, content: string) => `\n## ${title}\n${content.trim() || '（暂未填写）'}\n`
     const out = [
         `# 小说项目：${project.title}`,
@@ -375,7 +357,14 @@ function buildContext(projectId: string, currentChapterId: string | null, query 
         section('近期已确认事件', events.reverse().map(row => `- 第 ${row.chapter_number} 章 [${row.event_type}] ${row.subject_id}：${row.description}（故事时间：${row.story_time || '未注明'}）`).join('\n')),
         section('人物知识边界（谁知道什么）', knowledge.reverse().map(row => `- ${row.character_name} 在第 ${row.chapter_number} 章得知：${row.fact}；来源：${row.source || '未注明'}；确定性：${row.certainty}`).join('\n')),
     ]
-    if (retrieved.length) out.push(section('关键词检索到的历史剧情（可能相关，请注意章节编号）', retrieved.map(row => `- 第 ${row.number} 章《${row.title}》：${row.summary || ''}`).join('\n')))
+    if (retrieved.length) out.push(section('关键词检索到的历史证据（自动关键词匹配，仅供参考，请核对章节与来源）', retrieved.map(row => {
+        const chapterLabel = row.chapter_number != null ? `第 ${row.chapter_number} 章` : '未注明章节'
+        if (row.kind === 'chapter') return `- [章节] 第 ${row.chapter_number ?? '?'} 章《${row.title}》：${row.snippet}`
+        if (row.kind === 'event') return `- [事件] ${chapterLabel} · ${row.title}：${row.snippet}`
+        if (row.kind === 'knowledge') return `- [人物认知] ${chapterLabel} · ${row.title}：${row.snippet}`
+        if (row.kind === 'foreshadowing') return `- [伏笔] ${row.title}（第 ${row.chapter_number ?? '?'} 章引入）：${row.snippet}`
+        return `- [${row.kind}] ${row.title}：${row.snippet}`
+    }).join('\n')))
     if (current && opts.outline !== false) out.push(section('当前章节已有章纲', current.outline))
     return out.join('\n')
 }
@@ -929,7 +918,7 @@ export async function dispatchApi(method: string, segments: string[], body: any 
             }
             if (action === 'generate-draft' && verb === 'POST') {
                 if (!String(chapter.outline || '').trim()) fail('请先填写或生成章节纲要', 400)
-                const context = isDemo ? '' : buildContext(projectId, chapterId, `${chapter.title} ${chapter.outline}`, {methodology: true, outline: false})
+                const context = isDemo ? '' : buildContext(projectId, chapterId, chapterIntentQuery(chapter), {methodology: true, outline: false})
                 const targetWords = Math.max(300, Math.min(10000, Number(body.target_words || 2500)))
                 const text = isDemo ? demoDraft(chapter) : await llmGenerate(SYSTEM_AUTHOR, draftPrompt(context, chapter, requireString(body.instruction), targetWords), {
                     temperature: 0.9,
@@ -947,7 +936,7 @@ export async function dispatchApi(method: string, segments: string[], body: any 
                 // 预览正文生成的完整入参（system + user）。始终使用真实上下文（与是否配置 API 无关），
                 // 便于未配置 API 的作者复制到网页版 AI 中使用，同时可核对方法论是否生效。
                 const targetWords = Math.max(300, Math.min(10000, Number(body.target_words || 2500)))
-                const context = project.is_demo ? '' : buildContext(projectId, chapterId, `${chapter.title} ${chapter.outline}`, {methodology: true, outline: false})
+                const context = project.is_demo ? '' : buildContext(projectId, chapterId, chapterIntentQuery(chapter), {methodology: true, outline: false})
                 const prompt = draftPrompt(context, chapter, requireString(body.instruction), targetWords)
                 return {system: SYSTEM_AUTHOR, user: prompt, model: LLM_MODEL || '未配置模型', llm_configured: LLM_ENABLED}
             }
@@ -957,7 +946,7 @@ export async function dispatchApi(method: string, segments: string[], body: any 
                 const match = bodyText.match(/\{([\s\S]*?)\}/)
                 if (!match || !match[1].trim()) fail('正文中没有用 {} 标注的待补写片段，请先写入一段形如 {写作要求} 的占位。', 400)
                 const instruction = match[1].trim()
-                const context = isDemo ? '' : buildContext(projectId, chapterId, `${chapter.title} ${chapter.outline}`, {methodology: true})
+                const context = isDemo ? '' : buildContext(projectId, chapterId, chapterIntentQuery(chapter), {methodology: true})
                 const text = isDemo
                     ? '【演示片段】这里将按花括号内的写作要求补写一段与上下文自然衔接的正文。配置模型 API 后可生成针对性内容。'
                     : await llmGenerate(SYSTEM_FILL, fillPrompt(context, bodyText, instruction), {temperature: 0.9, maxTokens: 4000})
@@ -965,7 +954,7 @@ export async function dispatchApi(method: string, segments: string[], body: any 
             }
             if (action === 'review' && verb === 'POST') {
                 if (!String(chapter.body || '').trim()) fail('章节正文为空', 400)
-                const context = buildContext(projectId, chapterId, chapter.title, {outline: false})
+                const context = buildContext(projectId, chapterId, chapterIntentQuery(chapter), {outline: false})
                 const warnings = checkConsistency(projectId, chapter)
                 const review = isDemo
                     ? '## 演示审查结果\n\n本次审查使用演示规则。正式审查时建议依次检查：\n1. 本章目标是否清晰，是否有真正阻碍；\n2. 人物是否基于自己的动机行动；\n3. 是否产生新信息或改变局势；\n4. 情绪是否有铺垫和反馈；\n5. 结尾是否自然推动下一章；\n6. 是否重复解释、重复描写或用旁白替代场景。\n\n演示模式只展示规则提示，不代表本章通过质量审查。'
@@ -1014,7 +1003,7 @@ export async function dispatchApi(method: string, segments: string[], body: any 
                         }]
                     }
                 } else {
-                    const context = buildContext(projectId, chapterId, chapter.title)
+                    const context = buildContext(projectId, chapterId, chapterIntentQuery(chapter))
                     payload = parseModelJson<any>(await llmGenerate(SYSTEM_MEMORY, memoryPrompt(context, chapter), {temperature: 0.2}), '记忆')
                     for (const key of ['summary', 'events', 'character_changes', 'entity_changes', 'foreshadowings', 'knowledge_changes', 'uncertainties']) {
                         if (payload[key] == null) payload[key] = key === 'summary' ? '' : []
@@ -1197,11 +1186,9 @@ export async function dispatchApi(method: string, segments: string[], body: any 
         if (segments[2] === 'search' && verb === 'POST') {
             projectById(projectId)
             const query = requireString(body.query).trim()
-            if (!query) fail('请输入至少两个字符的检索词', 400)
-            const tokens = [...query.matchAll(/[A-Za-z0-9_]+|[\u4e00-\u9fff]+/g)].map(match => match[0]).filter(token => token.length > 1).slice(0, 10)
-            if (!tokens.length) fail('请输入至少两个字符的检索词', 400)
+            if (query.length < 2 || !analyzeQuery(projectId, query).units.length) fail('请输入至少两个字符的检索词', 400)
             const limit = Math.max(1, Math.min(30, Number(body.limit || 10)))
-            return searchChapterRows(projectId, query, undefined, limit)
+            return searchProject(projectId, query, {mode: 'manual', limit})
         }
     }
     fail(`未找到 API：${verb} /api/${route}`, 404)
@@ -1364,7 +1351,7 @@ export async function createDraftStream(projectId: string, chapterId: string, bo
     const chapter = chapterById(projectId, chapterId)
     if (!String(chapter.outline || '').trim()) fail('请先填写或生成章节纲要', 400)
     const isDemo = Boolean(project.is_demo) || !LLM_ENABLED
-    const context = isDemo ? '' : buildContext(projectId, chapterId, `${chapter.title} ${chapter.outline}`, {methodology: true, outline: false})
+    const context = isDemo ? '' : buildContext(projectId, chapterId, chapterIntentQuery(chapter), {methodology: true, outline: false})
     const targetWords = Math.max(300, Math.min(10000, Number(body.target_words || 2500)))
     const prompt = draftPrompt(context, chapter, requireString(body.instruction), targetWords)
     const encoder = new TextEncoder()

@@ -6,7 +6,7 @@
 - **运行时**：Node.js Runtime，要求 Node 22.5+。
 - **模型接口**：OpenAI-compatible Chat Completions；使用服务端环境变量 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`，模型 ID 原样传递。
 - **存储**：Node 内置 `node:sqlite` 访问 SQLite；Markdown 保存章节正文、项目说明、摘要和记忆提案镜像。
-- **检索**：SQLite FTS5 trigram + LIKE 关键词检索；暂不做向量语义检索。
+- **检索**：SQLite FTS5 trigram + LIKE 候选召回，服务端关键词评分、去重与命中摘录；章节和已批准的结构化记忆均可检索，暂不做向量语义检索。
 - **UI**：沿用现有 React 工作台与 shadcn/ui 风格组件，使用 Next.js App Router 提供页面。
 
 ## 2. 进程与安全边界
@@ -37,7 +37,7 @@
 - 最近 2 章正文片段。
 - 当前章节之前的人物与实体状态。
 - 已确认事件、人物知识边界和未回收伏笔。
-- 基于当前章节意图的 FTS5 / LIKE 历史章节关键词检索。
+- 基于当前章节意图的章节与已批准记忆关键词检索；与已注入的最近摘要、正文片段、事件、人物知识和伏笔去重后，以带来源标签的摘录注入上下文。
 
 平台研究条目不会作为未经核验的事实注入生成上下文。
 

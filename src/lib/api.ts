@@ -1,4 +1,4 @@
-import type {Chapter, Health, Memory, Project, Proposal} from './types'
+import type {Chapter, Health, Memory, Project, Proposal, SearchResult} from './types'
 
 export const API = '/api'
 export const OFFLINE_MESSAGE = '无法连接 Novel Studio。请确认 Next.js 应用已启动，然后重试。'
@@ -100,8 +100,8 @@ export const api = {
         entityId
             ? request(`/projects/${projectId}/entities/${entityId}`, {method: 'PATCH', body: JSON.stringify(payload)})
             : request(`/projects/${projectId}/entities`, {method: 'POST', body: JSON.stringify(payload)}),
-    search: (projectId: string, query: string) =>
-        request<any[]>(`/projects/${projectId}/search`, {method: 'POST', body: JSON.stringify({query, limit: 10})}),
+    search: (projectId: string, query: string, limit = 10) =>
+        request<SearchResult[]>(`/projects/${projectId}/search`, {method: 'POST', body: JSON.stringify({query, limit})}),
     // 方法库（全局，存于数据库）
     listMethodologies: () =>
         request<any[]>('/methodologies'),

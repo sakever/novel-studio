@@ -356,7 +356,7 @@ export default function MemoryView(p: Props) {
                 <section className="wb-panel p-4">
                     <h3 className="m-0 mb-2.5 text-xs font-semibold">检索范围</h3>
                     <p className="m-0 text-[11px] leading-relaxed text-muted-foreground">
-                        按事件、章节摘要、伏笔与人物知识分层保存；创作工作台可检索前文关键词，语义检索为后续能力。
+                        章节与已批准的事件、人物知识、伏笔、人物和实体档案均可按关键词检索；待审核提案不参与检索，语义检索为后续能力。
                     </p>
                 </section>
             </aside>

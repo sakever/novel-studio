@@ -81,3 +81,15 @@ export type Methodology = {
     is_builtin: boolean;
     sort_order?: number
 }
+
+export type SearchResultKind = 'chapter' | 'event' | 'knowledge' | 'foreshadowing' | 'character' | 'entity'
+export type SearchResult = {
+    kind: SearchResultKind;
+    id: string;
+    title: string;
+    snippet: string;
+    chapter_id?: string | null;
+    chapter_number?: number | null;
+    matched_terms: string[];
+    score: number
+}

@@ -56,7 +56,17 @@ export type Memory = {
 export type Proposal = { id: string; status: string; payload: any; chapter_id: string; is_demo?: boolean }
 export type StateRow = { key: string; value: string }
 export type ViewKey = 'studio' | 'world' | 'characters' | 'memory' | 'methodology'
-export type ModalKey = 'project' | 'character' | 'entity' | 'review' | 'generate-character' | null
+export type ModalKey = 'project' | 'character' | 'entity' | 'review' | 'generate-character' | 'generate-settings' | null
+
+export type GeneratedSettings = {
+    title: string;
+    genre: string;
+    platform: string;
+    premise: string;
+    world_bible: string;
+    story_outline: string;
+    style_guide: string
+}
 
 export type Outline = { goal: string; beats: string[]; ending: string }
 export type Preview = {

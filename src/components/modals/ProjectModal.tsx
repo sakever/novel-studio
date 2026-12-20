@@ -1,4 +1,4 @@
-import {LoaderCircle, Plus, Sparkles} from 'lucide-react'
+import {LoaderCircle, Plus, Sparkles, WandSparkles} from 'lucide-react'
 import {Button} from '@/components/ui/button'
 import {Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle} from '@/components/ui/dialog'
 
@@ -22,6 +22,7 @@ type Props = {
     onForm: (patch: Partial<ProjectForm>) => void
     onCancel: () => void
     onSubmit: () => void
+    onCreateAndGenerate: () => void
 }
 
 export default function ProjectModal(p: Props) {
@@ -73,9 +74,15 @@ export default function ProjectModal(p: Props) {
             </div>
             <DialogFooter className="mt-2 flex-col items-start gap-2 sm:flex-col">
                 <small className="type-caption text-muted-foreground">项目数据默认保存在本机 data/ 目录。</small>
-                <Button onClick={p.onSubmit} disabled={!!p.busy}>
-                    {p.busy === 'create-project' ? <LoaderCircle className="animate-spin" size={15}/> : <Plus size={15}/>}创建项目
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                    <Button variant="outline" onClick={p.onCreateAndGenerate} disabled={!!p.busy}>
+                        {p.busy === 'create-project' ? <LoaderCircle className="animate-spin" size={15}/> : <WandSparkles size={15}/>}
+                        创建并生成设定
+                    </Button>
+                    <Button onClick={p.onSubmit} disabled={!!p.busy}>
+                        {p.busy === 'create-project' ? <LoaderCircle className="animate-spin" size={15}/> : <Plus size={15}/>}创建项目
+                    </Button>
+                </div>
             </DialogFooter>
         </DialogContent>
     </Dialog>

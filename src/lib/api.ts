@@ -1,4 +1,4 @@
-import type {Chapter, Health, Memory, Project, Proposal, SearchResult} from './types'
+import type {Chapter, GeneratedSettings, Health, Memory, Project, Proposal, SearchResult} from './types'
 
 export const API = '/api'
 export const OFFLINE_MESSAGE = '无法连接 Novel Studio。请确认 Next.js 应用已启动，然后重试。'
@@ -89,6 +89,10 @@ export const api = {
         request<{ character: any; is_demo: boolean }>(
             `/projects/${projectId}/characters/generate`,
             {method: 'POST', body: JSON.stringify({instruction})}),
+    generateSettings: (projectId: string, payload: { idea: string; instruction?: string; current?: Partial<Project> }) =>
+        request<{ settings: GeneratedSettings; is_demo: boolean }>(
+            `/projects/${projectId}/settings/generate`,
+            {method: 'POST', body: JSON.stringify(payload)}),
     saveCharacter: (projectId: string, characterId: string | undefined, payload: Record<string, unknown>) =>
         characterId
             ? request(`/projects/${projectId}/characters/${characterId}`, {

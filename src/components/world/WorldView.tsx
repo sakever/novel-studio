@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {AlertCircle, Check, ChevronRight, LoaderCircle} from 'lucide-react'
+import {AlertCircle, Check, ChevronRight, LoaderCircle, WandSparkles} from 'lucide-react'
 import {Button} from '@/components/ui/button'
 import {Dialog, DialogContent, DialogHeader, DialogTitle} from '@/components/ui/dialog'
 import PageHeader from '@/components/composed/PageHeader'
@@ -11,6 +11,7 @@ type Props = {
     worldDirty: boolean
     onEdit: (patch: Partial<Project>) => void
     onSave: () => void
+    onGenerate: () => void
 }
 
 type SectionKey = 'basic' | 'rules' | 'outline' | 'style'
@@ -68,12 +69,17 @@ export default function WorldView(p: Props) {
 
     return <div className="mx-auto w-full max-w-[1700px] px-4 py-6 sm:px-6 lg:px-7">
         <PageHeader eyebrow="WORLDBUILDING" title="世界观设定"
-                    description="按世界运行规则组织设定，让 AI 在剧情需要时读取相关资料。"
+                    description="按世界运行规则组织设定，让 AI 在剧情需要时读取相关资料；也可以输入一个想法，让 AI 生成四类设定初稿。"
                     note={<div className="wb-scope-note">✦ 只把已确认的设定写入这里；AI 建议先作为草稿审核</div>}
-                    action={<Button onClick={p.onSave} disabled={!!p.busy}>
-                        {saving ? <LoaderCircle className="animate-spin" size={15}/> : <Check size={15}/>}
-                        {p.worldDirty ? '保存设定' : '已保存'}
-                    </Button>}/>
+                    action={<div className="flex flex-wrap items-center gap-2">
+                        <Button variant="outline" onClick={p.onGenerate} disabled={!!p.busy}>
+                            <WandSparkles size={15}/>AI 生成设定
+                        </Button>
+                        <Button onClick={p.onSave} disabled={!!p.busy}>
+                            {saving ? <LoaderCircle className="animate-spin" size={15}/> : <Check size={15}/>}
+                            {p.worldDirty ? '保存设定' : '已保存'}
+                        </Button>
+                    </div>}/>
 
         <div className="grid gap-3.5 md:grid-cols-2">
             {SECTIONS.map(section => {

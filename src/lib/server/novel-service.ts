@@ -375,6 +375,7 @@ const SYSTEM_PLANNER = '你是中文长篇网文的剧情主编。围绕全书�
 const SYSTEM_EDITOR = '你是严格但尊重作者意图的中文网文责任编辑。请检查正文：剧情逻辑、人物动机、视角稳定、时间和空间衔接、设定冲突、情绪曲线、节奏、重复表达、对白区分度、章节钩子。区分确定错误、潜在风险和纯审美建议。不要把个人偏好说成客观错误。输出问题清单、优先级、定位依据和可执行修改建议；不要直接改写整章。'
 const SYSTEM_MEMORY = '你是小说记忆管理员。你只负责从已完成章节中提取可追溯事实，不负责创造新剧情。摘要要压缩但保留因果、人物选择、重要信息和伏笔。事件必须是正文明确发生的事情；推测、计划、梦境、假设不能当作现实事实。状态变化只记录有明确依据的 before/after；无法确定时写入 notes，不要猜。角色死亡等重大事实必须给出正文证据描述。输出符合提供的 JSON Schema。'
 const SYSTEM_CHARACTER = '你是中文长篇小说的配角设计师。请根据世界观、故事简介和作者要求，设计一个能推动主线剧情的配角。必须遵守：新配角不得与已有人物重名，也不得职能高度重复；档案必须与世界观力量体系、社会结构一致；current_state 使用中文键名；只输出 JSON。'
+const SYSTEM_ARCHITECT = '你是中文长篇小说策划编辑，负责把作者的想法扩展成可执行的创作设定。必须遵守：\n1. 严格围绕作者的想法与补充要求，不擅自改变作者明确指定的人物、题材、平台或禁忌；作者没指定的内容可以合理补全。\n2. 四项设定彼此一致：世界规则支撑故事冲突，大纲只使用规则允许的能力，文风适合该题材与发布平台。\n3. 只设计设定和大纲，不写正文；不模仿在世作者；不要把套路化桥段当作卖点罗列。\n4. 不确定的内容写成可调整的方向，不要把猜测包装成既定事实。\n5. 只输出符合契约的 JSON 对象，所有字段值都是字符串。'
 const SYSTEM_FILL = '你是中文长篇网文作者，负责在作者已写好的正文中补写作者用花括号标注出的片段。你必须：\n1. 严格按花括号内写明的写作要求补写，不要擅自改动作者已写好的前后文。\n2. 补写内容要与上下文的人物、动机、空间位置、情绪自然衔接，延续既有文风与视角。\n3. 只输出补写出的正文片段本身，不要输出花括号，不要重复作者已写好的前后文，不要加任何说明、标题或自我评价。\n4. 篇幅以能自然完成该片段、推动当下场景为准，不注水。'
 const outlinePrompt = (context: string, chapter: SqlRow, instruction: string) => `请为第 ${chapter.number} 章设计短章纲。\n章节暂定标题：${chapter.title}\n作者补充意图：${instruction || '无'}\n\n【动态上下文】\n${context}\n\n只输出一个 JSON 对象：\n{"goal":"一句话说清本章目标","beats":["关键行动与结果","阻力与选择","转折或信息增量"],"ending":"一句话写明本章收束或留给下一章的钩子"}\n写 3–5 个有因果关系的情节节拍。每个字段或节拍尽量少于 60 字，不能超过 120 字，不要写成正文。`
 const draftPrompt = (context: string, chapter: SqlRow, instruction: string, targetWords: number) => `请创作第 ${chapter.number} 章正文。\n章节标题：${chapter.title}\n目标篇幅：约 ${targetWords} 个中文字符（允许为质量服务而合理浮动，不要注水）。\n额外要求：${instruction || '无'}\n\n【本章章纲】\n${chapter.outline}\n\n【已批准的小说上下文】\n${context}\n\n写作时先在内部检查人物动机、空间位置、人物所知和物品归属，然后直接输出正文。禁止擅自把待定设定写成既定事实。`
@@ -382,6 +383,63 @@ const reviewPrompt = (context: string, chapter: SqlRow) => `请审查第 ${chapt
 const memoryPrompt = (context: string, chapter: SqlRow) => `从下面正文中提取正式记忆提案。章节：第 ${chapter.number} 章《${chapter.title}》。\n\n【历史上下文，仅用于判断前后变化】\n${context}\n\n【本章正文】\n${chapter.body}\n\n规则：summary 用 150–300 字概括本章因果和关键信息；events 只抽取正文明确发生的事件，subject_name 尽量使用已有正式名称；character_changes 和 entity_changes 只记录正文中明确发生的变化；knowledge_changes 必须写清楚“哪个人物知道了什么、从哪里得知”，不要把读者知道的信息误写成所有角色都知道；foreshadowings 记录确实新埋设、强化或回收的伏笔。对不确定内容写入 uncertainties。绝不能把章纲中计划但正文没有发生的事写入提案。\n\n输出必须是一个 JSON 对象，所有键名与字段名必须与下面契约完全一致：\n{"summary":"150–300 字本章摘要","story_time":"本章故事内时间","locations":["地点名"],"events":[{"event_type":"story_event","subject_name":"涉及的人物或实体名","description":"正文明确发生的事件","story_time":"","evidence":"正文依据"}],"character_changes":[{"name":"人物名","change_type":"变化类型","before":"变化前的值","after":"变化后的值","evidence":"正文依据"}],"entity_changes":[{"entity_type":"item/location/faction/skill","name":"实体名","change_type":"变化类型","before":"","after":"","evidence":""}],"foreshadowings":[{"label":"伏笔短标签","description":"伏笔内容与回收预期","change":"introduced/strengthened/paid_off","evidence":""}],"knowledge_changes":[{"character_name":"得知信息的人物","fact":"得知的具体事实","source":"信息来源","certainty":"confirmed"}],"emotional_beats":["情绪节拍描述"],"uncertainties":["不确定事项"]}\n数组可以为空，但以上键必须齐全，所有取值均为字符串，不要输出 null。只输出 JSON。`
 
 const fillPrompt = (context: string, body: string, instruction: string) => `下面是作者已经写好的章节正文，其中用一对花括号 { } 括起来的是需要你补写的片段，花括号内是该片段的写作要求。\n\n【片段写作要求】\n${instruction}\n\n【已批准的小说上下文】\n${context || '（暂无，请仅依据正文前后文补写）'}\n\n【作者已写好的正文（含 {} 占位）】\n${body}\n\n请补写花括号标注的那一段，并只输出补写出来的正文文字。`
+
+type SettingsContext = {
+    title: string; genre: string; platform: string; premise: string;
+    world_bible: string; story_outline: string; style_guide: string
+}
+
+const settingsPrompt = (current: SettingsContext, targetWords: number, idea: string, instruction: string) => `请根据作者输入，生成这部小说的四项基础设定：故事基础、世界运行规则、全书大纲、文风档案。
+
+【作者的故事想法】
+${idea}
+
+【补充要求】
+${instruction || '无'}
+
+【当前项目信息（仅供参考；与作者想法冲突时以作者想法为准）】
+书名：${current.title || '未定'}
+题材：${current.genre || '未定'}
+发布平台：${current.platform || '未定'}
+目标字数：${targetWords || '未设定'}
+当前故事简介：${current.premise || '（未填写）'}
+当前世界观：${current.world_bible || '（未填写）'}
+当前大纲：${current.story_outline || '（未填写）'}
+当前文风：${current.style_guide || '（未填写）'}
+
+只输出一个 JSON 对象，字段契约如下：
+{"title":"书名建议（不超过 30 字）","genre":"题材（如 玄幻修仙、都市异能、悬疑推理）","platform":"发布平台（作者未指定时沿用当前平台）","premise":"故事基础：150–300 字，写清主角是谁、核心处境、核心矛盾、主要卖点和长线悬念","world_bible":"世界运行规则（Markdown，600–1200 字），用 ## 分节覆盖：世界结构、力量/规则体系（写明代价与限制）、经济与资源、地理与势力、历史与关键禁忌","story_outline":"全书大纲（Markdown，800–1500 字）：主线目标、主角成长阶梯、分卷或阶段目标、卷末升级或转折、关键伏笔与回收方向","style_guide":"文风档案（Markdown，300–600 字）：叙事视角、语言质感、节奏与句式、对话风格、描写密度、情绪处理、应避免的表达"}
+所有键必须齐全且为非空字符串（title/genre/platform 可沿用当前项目），不要输出解释或 JSON 以外的文字。`
+
+function demoSettings(project: SqlRow, idea: string) {
+    const shortIdea = idea.replace(/\s+/g, ' ').trim().slice(0, 80)
+    return {
+        title: project.title || '未命名小说',
+        genre: project.genre || '玄幻',
+        platform: project.platform || '番茄小说',
+        premise: `【演示故事基础】围绕「${shortIdea}」展开：主角原本过着普通的生活，却因一次意外被卷入更大的危机，必须在一次次选择中弄清真相、守住想守护的人。这是本地演示模式生成的占位内容，配置模型 API 后会按你的具体想法生成完整故事基础。`,
+        world_bible: `## 世界结构\n【演示】以作者的想法为舞台背景，世界处于旧秩序松动、新规则尚未成形的前夜。\n\n## 力量 / 规则体系\n【演示】任何力量都有明确代价与限制，越强的手段越需要付出筹码。\n\n## 经济与资源\n【演示】关键资源被少数势力垄断，普通人只能依附或冒险。\n\n## 地理与势力\n【演示】故事围绕一处核心地点展开，至少存在两股目标冲突的势力。\n\n## 历史与禁忌\n【演示】曾发生过一次被刻意掩盖的重大事件，触碰相关禁忌会带来严重后果。`,
+        story_outline: `## 核心主线\n【演示】主角从「${shortIdea}」出发，追查事件真相，并逐步发现背后更大的布局。\n\n## 第一卷 · 入局\n主角被卷入事件，结识盟友、树立第一个对手，在卷末获得关键线索并付出代价。\n\n## 第二卷 · 破局\n主角主动出击，揭开局部真相，同时发现自己一直信任的人另有立场。\n\n## 第三卷 · 定局\n主角直面幕后力量，以成长后的能力和选择解决核心矛盾，回收前期伏笔。`,
+        style_guide: `视角：第三人称有限视角，跟随主角的感受与判断。\n叙事节奏：日常与危机交替，关键转折用短句加速。\n对话：人物说话有身份差异，避免所有人用同一种腔调。\n描写密度：适中，用动作和细节承载情绪。\n禁忌：避免旁白总结情绪、重复解释设定、无铺垫的强行反转。\n\n> 演示模式占位内容，配置模型 API 后会生成贴合你题材与想法的文风档案。`,
+    }
+}
+
+function currentSettingsContext(project: SqlRow, raw: any): SettingsContext {
+    const source = raw && typeof raw === 'object' ? raw : {}
+    const pick = (key: keyof SettingsContext, limit: number) => {
+        const value = source[key] !== undefined ? requireString(source[key], '') : requireString(project[key], '')
+        return value.trim().slice(0, limit)
+    }
+    return {
+        title: pick('title', 120),
+        genre: pick('genre', 60),
+        platform: pick('platform', 60),
+        premise: pick('premise', 2000),
+        world_bible: pick('world_bible', 4000),
+        story_outline: pick('story_outline', 4000),
+        style_guide: pick('style_guide', 2000),
+    }
+}
 
 function checkConsistency(projectId: string, chapter: SqlRow) {
     const warnings: SqlRow[] = []
@@ -1164,6 +1222,37 @@ export async function dispatchApi(method: string, segments: string[], body: any 
         if (segments[2] === 'memory' && segments[3] === 'foreshadowings' && segments[4] && verb === 'DELETE') return deleteMemoryRow(projectId, segments[4], 'foreshadowings')
         if (segments[2] === 'memory' && segments[3] === 'knowledge' && segments[4] && verb === 'PATCH') return updateKnowledge(projectId, segments[4], body)
         if (segments[2] === 'memory' && segments[3] === 'knowledge' && segments[4] && verb === 'DELETE') return deleteMemoryRow(projectId, segments[4], 'knowledge_changes')
+        if (segments[2] === 'settings' && segments[3] === 'generate' && verb === 'POST') {
+            const project = projectById(projectId)
+            const idea = requireString(body.idea).trim()
+            if (!idea) fail('请先输入故事想法或灵感。', 400)
+            if (idea.length > 4000) fail('故事想法不能超过 4000 个字符。', 400)
+            const instruction = requireString(body.instruction).trim()
+            if (instruction.length > 2000) fail('补充要求不能超过 2000 个字符。', 400)
+            const isDemo = Boolean(project.is_demo) || !LLM_ENABLED
+            if (isDemo) return {settings: demoSettings(project, idea), is_demo: true}
+            const current = currentSettingsContext(project, body.current)
+            const raw = await llmGenerate(
+                SYSTEM_ARCHITECT,
+                settingsPrompt(current, Number(project.target_words || 0), idea, instruction),
+                {temperature: 0.8, maxTokens: 12000},
+            )
+            const parsed = parseModelJson<any>(raw, '项目设定')
+            const str = (value: unknown) => typeof value === 'string' ? value.trim() : ''
+            const settings = {
+                title: str(parsed.title) || project.title,
+                genre: str(parsed.genre) || project.genre,
+                platform: str(parsed.platform) || project.platform,
+                premise: str(parsed.premise),
+                world_bible: str(parsed.world_bible),
+                story_outline: str(parsed.story_outline),
+                style_guide: str(parsed.style_guide),
+            }
+            if (!settings.premise || !settings.world_bible || !settings.story_outline || !settings.style_guide) {
+                fail('模型返回的项目设定不完整，请重试。', 502)
+            }
+            return {settings, is_demo: false}
+        }
         if (segments[2] === 'characters' && segments[3] === 'generate' && verb === 'POST') {
             const project = projectById(projectId)
             const rows = all('SELECT name,role,profile FROM characters WHERE project_id=? ORDER BY updated_at DESC LIMIT 30', projectId)

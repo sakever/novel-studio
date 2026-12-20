@@ -23,6 +23,7 @@ import ProjectModal, {EMPTY_PROJECT_FORM, type ProjectForm} from '@/components/m
 import CharacterModal, {EMPTY_CHARACTER_FORM, type CharacterForm} from '@/components/modals/CharacterModal'
 import EntityModal, {EMPTY_ENTITY_FORM, type EntityForm} from '@/components/modals/EntityModal'
 import GenerateCharacterModal from '@/components/modals/GenerateCharacterModal'
+import GenerateSettingsModal from '@/components/modals/GenerateSettingsModal'
 import ReviewModal from '@/components/modals/ReviewModal'
 import PromptModal from '@/components/modals/PromptModal'
 import InputModal, {type InputModalState} from '@/components/modals/InputModal'
@@ -34,7 +35,7 @@ import {flash} from '@/lib/toast'
 import {formatNumber, rowsFromState, stateFromRows} from '@/lib/utils'
 import {useHotkeys} from '@/hooks/useHotkeys'
 import type {
-    Chapter, Character, EditorTab, Entity, Health, Memory, ModalKey, Preview, Project, Proposal, ViewKey,
+    Chapter, Character, EditorTab, Entity, GeneratedSettings, Health, Memory, ModalKey, Preview, Project, Proposal, ViewKey,
 } from '@/lib/types'
 
 const LAST_PROJECT_KEY = 'novel-studio:lastProjectId'
@@ -64,6 +65,9 @@ function App() {
     const [entityForm, setEntityForm] = useState<EntityForm>(EMPTY_ENTITY_FORM)
     const [inputModal, setInputModal] = useState<InputModalState | null>(null)
     const [genInstruction, setGenInstruction] = useState('')
+    const [settingsIdea, setSettingsIdea] = useState('')
+    const [settingsInstruction, setSettingsInstruction] = useState('')
+    const [settingsPreview, setSettingsPreview] = useState<GeneratedSettings | null>(null)
     const [conflict, setConflict] = useState<ConflictInfo | null>(null)
     const [modelConfirm, setModelConfirm] = useState<ModelConfirmInfo | null>(null)
     const [promptPreview, setPromptPreview] = useState<{system: string; user: string; model: string} | null>(null)
@@ -511,15 +515,70 @@ function App() {
         flash(entityForm.id ? '实体档案已更新' : '实体档案已创建')
     })
 
-    const createProject = () => run('create-project', async () => {
+    const createProject = (alsoGenerate = false) => run('create-project', async () => {
         if (!projectForm.title.trim()) throw new Error('请先填写小说名称')
+        const idea = projectForm.premise.trim()
         const created = await api.createProject(projectForm)
         setModal(null)
         setProjectForm(EMPTY_PROJECT_FORM)
         await loadProjects(created.id)
-        setView('studio')
-        flash('小说项目已创建')
+        if (alsoGenerate) {
+            setView('world')
+            setSettingsIdea(idea)
+            setSettingsInstruction('')
+            setSettingsPreview(null)
+            setModal('generate-settings')
+            flash('小说项目已创建，可开始生成初始设定')
+        } else {
+            setView('studio')
+            flash('小说项目已创建')
+        }
     })
+
+    // ---------- 世界观设定生成 ----------
+    const openGenerateSettings = () => {
+        setSettingsIdea('')
+        setSettingsInstruction('')
+        setSettingsPreview(null)
+        setModal('generate-settings')
+    }
+    const closeGenerateSettings = () => {
+        if (inFlight.current) return
+        setModal(null)
+        setSettingsPreview(null)
+    }
+    const generateSettings = () => {
+        if (!settingsIdea.trim()) {
+            flash('请先输入故事想法或灵感', 'error')
+            return
+        }
+        confirmModelCall(
+            '调用模型生成项目设定？',
+            '将把你的故事想法和当前项目设定发送给模型，生成故事基础、世界运行规则、全书大纲与文风档案。结果先进入预览，你确认采用后才写入当前草稿。',
+            '开始生成',
+            () => void run('generate-settings', async () => {
+                if (!project) return
+                const result = await api.generateSettings(project.id, {
+                    idea: settingsIdea.trim(),
+                    instruction: settingsInstruction.trim(),
+                    current: {
+                        title: project.title, genre: project.genre, platform: project.platform,
+                        premise: project.premise, world_bible: project.world_bible,
+                        story_outline: project.story_outline, style_guide: project.style_guide,
+                    },
+                })
+                setSettingsPreview(result.settings)
+                flash(result.is_demo ? '已生成演示设定，请确认或修改后应用' : '设定候选已生成，请确认或修改后应用')
+            }),
+        )
+    }
+    const applySettings = (patch: Partial<Project>) => {
+        if (!project) return
+        setProject({...project, ...patch})
+        setSettingsPreview(null)
+        setModal(null)
+        flash('已应用生成设定到当前页面，检查后点击「保存设定」')
+    }
 
     const onSearch = async (query: string) => {
         if (!project) return []
@@ -662,7 +721,8 @@ function App() {
                     {view === 'world' && (
                         <WorldView project={project} busy={busy} worldDirty={worldDirty}
                                    onEdit={patch => setProject({...project, ...patch})}
-                                   onSave={saveProjectSettings}/>
+                                   onSave={saveProjectSettings}
+                                   onGenerate={openGenerateSettings}/>
                     )}
                     {view === 'characters' && (
                         <CharactersView memory={memory} onEditCharacter={openCharacterEditor}
@@ -723,7 +783,13 @@ function App() {
 
         <ProjectModal open={modal === 'project'} form={projectForm} busy={busy}
                       onForm={patch => setProjectForm({...projectForm, ...patch})}
-                      onCancel={() => setModal(null)} onSubmit={createProject}/>
+                      onCancel={() => setModal(null)} onSubmit={() => createProject(false)}
+                      onCreateAndGenerate={() => createProject(true)}/>
+        {project && <GenerateSettingsModal project={project} open={modal === 'generate-settings'} busy={busy}
+                                           idea={settingsIdea} instruction={settingsInstruction} preview={settingsPreview}
+                                           onIdea={setSettingsIdea} onInstruction={setSettingsInstruction}
+                                           onCancel={closeGenerateSettings} onSubmit={generateSettings}
+                                           onReset={() => setSettingsPreview(null)} onApply={applySettings}/>}
         <CharacterModal open={modal === 'character'} form={characterForm} busy={busy}
                         onForm={patch => setCharacterForm({...characterForm, ...patch})}
                         onCancel={() => setModal(null)} onSubmit={saveCharacter}/>

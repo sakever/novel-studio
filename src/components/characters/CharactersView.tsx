@@ -1,6 +1,7 @@
 import {useMemo, useState} from 'react'
 import {Pencil, Plus, Search, WandSparkles} from 'lucide-react'
 import {Button} from '@/components/ui/button'
+import PageHeader from '@/components/composed/PageHeader'
 import MarkdownContent from '@/components/ui/markdown-content'
 import {cn} from '@/lib/utils'
 import type {Character, Entity, HistoryEntry, Memory} from '@/lib/types'
@@ -157,22 +158,17 @@ export default function CharactersView(p: Props) {
     }
 
     return <div className="mx-auto w-full max-w-[1700px] px-4 py-6 sm:px-6 lg:px-7">
-        <div className="mb-5">
-            <div className="wb-eyebrow mb-1.5">STORY ENTITIES</div>
-            <h1 className="m-0 font-serif text-[25px] font-semibold tracking-tight">人物与实体</h1>
-            <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-muted-foreground">
-                管理人物、物品、地点和势力的身份、状态与关系。状态变化由章节事件驱动。
-            </p>
-        </div>
+        <PageHeader eyebrow="STORY ENTITIES" title="人物与实体"
+                    description="管理人物、物品、地点和势力的身份、状态与关系。状态变化由章节事件驱动。"/>
 
         <div className="mb-3.5 flex flex-wrap items-center gap-2.5">
             <div className="relative w-full max-w-[390px]">
                 <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
                 <input aria-label="搜索档案" value={query} onChange={e => setQuery(e.target.value)}
                        placeholder="搜索人物、物品、地点或势力…"
-                       className="h-10 w-full rounded-[10px] border border-line bg-panel pl-9 pr-3 text-[13px] outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20"/>
+                       className="h-10 w-full rounded-sm border border-line bg-panel pl-9 pr-3 type-body outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20"/>
             </div>
-            <span className="text-[11px] text-muted-foreground">共 {records.length} 份档案</span>
+            <span className="type-caption text-muted-foreground">共 {records.length} 份档案</span>
             <div className="ml-auto flex flex-wrap items-center gap-2">
                 <Button variant="outline" size="sm" onClick={p.onGenerate}>
                     <WandSparkles size={14}/>AI 生成配角
@@ -189,17 +185,17 @@ export default function CharactersView(p: Props) {
         <div className="grid items-stretch gap-3.5 xl:min-h-[650px] xl:grid-cols-[190px_280px_minmax(0,1fr)] 2xl:grid-cols-[220px_330px_minmax(0,1fr)]">
             <section className="wb-panel">
                 <div className="border-b border-line px-4 py-3.5">
-                    <strong className="text-[13px]">档案分类</strong>
+                    <strong className="type-body">档案分类</strong>
                 </div>
                 <div className="flex gap-1 overflow-x-auto p-2.5 xl:flex-col xl:overflow-visible">
                     {categories.map(key => {
                         const active = category === key
                         return <button key={key} type="button" onClick={() => setCategory(key)}
                                        aria-pressed={active}
-                                       className={cn('flex shrink-0 items-center justify-between gap-3 rounded-lg px-2.5 py-2.5 text-left text-xs transition-colors',
+                                       className={cn('flex shrink-0 items-center justify-between gap-3 rounded-lg px-2.5 py-2.5 text-left type-caption transition-colors',
                                            active ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:bg-primary/10 hover:text-foreground')}>
                             <span>{CATEGORY_LABEL[key]}</span>
-                            <span className="text-[10px] opacity-70">{countOf(key)}</span>
+                            <span className="type-caption opacity-70">{countOf(key)}</span>
                         </button>
                     })}
                 </div>
@@ -207,12 +203,12 @@ export default function CharactersView(p: Props) {
 
             <section className="wb-panel flex flex-col">
                 <div className="flex items-center justify-between border-b border-line px-4 py-3.5">
-                    <strong className="text-[13px]">{CATEGORY_LABEL[category]}档案</strong>
-                    <small className="text-[10px] text-muted-foreground">{filtered.length} 份</small>
+                    <strong className="type-body">{category === 'all' ? '全部档案' : `${CATEGORY_LABEL[category]}档案`}</strong>
+                    <small className="type-caption text-muted-foreground">{filtered.length} 份</small>
                 </div>
                 <div className="max-h-[300px] flex-1 overflow-y-auto xl:max-h-[690px]">
                     {filtered.length === 0 && (
-                        <div className="px-4 py-8 text-center text-xs leading-relaxed text-muted-foreground">
+                        <div className="px-4 py-8 text-center type-caption text-muted-foreground">
                             {records.length === 0
                                 ? '还没有档案。创建人物或实体，或在章节记忆提案审核后纳入。'
                                 : '没有匹配的档案，换个关键词或分类试试。'}
@@ -223,8 +219,8 @@ export default function CharactersView(p: Props) {
                         return <button key={record.key} type="button" onClick={() => setSelectedKey(record.key)}
                                        className={cn('block w-full border-b border-line/60 px-3.5 py-3 text-left transition-colors',
                                            active ? 'bg-primary/15' : 'hover:bg-primary/10')}>
-                            <b className="block truncate text-xs font-semibold">{record.name}</b>
-                            <small className="mt-1 block truncate text-[10px] text-muted-foreground">
+                            <b className="block truncate type-caption font-semibold">{record.name}</b>
+                            <small className="mt-1 block truncate type-caption text-muted-foreground">
                                 {record.typeLabel} · {record.statusLabel}
                             </small>
                         </button>
@@ -234,18 +230,18 @@ export default function CharactersView(p: Props) {
 
             <section className="wb-panel flex flex-col">
                 {!selected ? (
-                    <div className="flex flex-1 items-center justify-center px-6 py-16 text-center text-sm text-muted-foreground">
+                    <div className="flex flex-1 items-center justify-center px-6 py-16 text-center type-body text-muted-foreground">
                         {records.length === 0 ? '选择或新建一份档案，在这里查看身份、状态与时间线。' : '没有可展示的档案。'}
                     </div>
                 ) : (
                     <div className="p-5 sm:p-6">
                         <div className="flex flex-wrap items-center gap-3.5 border-b border-line pb-5">
-                            <div className="grid size-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-primary/50 to-primary/15 font-serif text-xl text-foreground">
+                            <div className="grid size-14 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-primary/50 to-primary/15 font-serif type-title text-foreground">
                                 {selected.name.slice(0, 1)}
                             </div>
                             <div className="min-w-0 flex-1">
-                                <h2 className="m-0 mb-1.5 font-serif text-[17px] font-semibold">{selected.name}</h2>
-                                <p className="text-xs text-muted-foreground">
+                                <h2 className="m-0 mb-1.5 font-serif type-title">{selected.name}</h2>
+                                <p className="type-caption text-muted-foreground">
                                     {selected.kind === 'character' ? (selected.raw as Character).role || '未分类角色' : selected.typeLabel}
                                     {' · '}
                                     {selected.statusLabel}
@@ -258,9 +254,9 @@ export default function CharactersView(p: Props) {
 
                         <div className="my-4 grid grid-cols-3 gap-2.5">
                             {stats.map((stat, i) => (
-                                <div key={i} className="rounded-[10px] border border-line bg-panel-raised px-3 py-3">
-                                    <small className="block text-[10px] text-muted-foreground">{stat.label}</small>
-                                    <b className={cn('mt-1.5 block truncate text-sm', stat.tone ? toneClass[stat.tone] : '')}>{stat.value}</b>
+                                <div key={i} className="rounded-sm border border-line bg-panel-raised px-3 py-3">
+                                    <small className="block type-caption text-muted-foreground">{stat.label}</small>
+                                    <b className={cn('mt-1.5 block truncate type-body', stat.tone ? toneClass[stat.tone] : '')}>{stat.value}</b>
                                 </div>
                             ))}
                         </div>
@@ -281,9 +277,9 @@ export default function CharactersView(p: Props) {
                             ) : (
                                 <div className="grid gap-2 sm:grid-cols-2">
                                     {stateEntries.map(([key, value]) => (
-                                        <div key={key} className="rounded-[10px] border border-line bg-panel-raised px-3 py-2.5">
-                                            <small className="block text-[10px] text-muted-foreground">{key}</small>
-                                            <span className="mt-1 block text-xs text-foreground/90">{String(value)}</span>
+                                        <div key={key} className="rounded-sm border border-line bg-panel-raised px-3 py-2.5">
+                                            <small className="block type-caption text-muted-foreground">{key}</small>
+                                            <span className="mt-1 block type-caption text-foreground/90">{String(value)}</span>
                                         </div>
                                     ))}
                                 </div>
@@ -298,8 +294,8 @@ export default function CharactersView(p: Props) {
                                 <div className="wb-timeline">
                                     {history.map((entry, i) => (
                                         <div key={i} className="wb-timeline-item">
-                                            <b className="text-[11px]">{entry.chapter_number != null ? `第 ${entry.chapter_number} 章` : '人工修订'} · {entry.field}</b>
-                                            <small className="mt-1 block text-[10px] leading-relaxed text-muted-foreground">
+                                            <b className="type-caption">{entry.chapter_number != null ? `第 ${entry.chapter_number} 章` : '人工修订'} · {entry.field}</b>
+                                            <small className="mt-1 block type-caption text-muted-foreground">
                                                 {entry.before_value || '未记录'} → {entry.after_value || '未说明'}
                                             </small>
                                         </div>

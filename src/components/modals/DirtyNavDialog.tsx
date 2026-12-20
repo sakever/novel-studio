@@ -18,7 +18,7 @@ export default function DirtyNavDialog(p: Props) {
             <DialogHeader>
                 <DialogTitle className="font-serif">{p.dirty ? '保存当前章？' : '离开当前预览？'}</DialogTitle>
             </DialogHeader>
-            <p className="text-sm text-muted-foreground">
+            <p className="type-body text-muted-foreground">
                 {p.hasPreview ? '离开后会清除生成预览。' : '保存后可继续编辑。'}
             </p>
             <DialogFooter className="mt-2 flex-col gap-2 sm:flex-col">

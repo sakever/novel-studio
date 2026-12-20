@@ -19,10 +19,10 @@ export default function ModelConfirmDialog(p: Props) {
     return <Dialog open={!!request} onOpenChange={open => !open && p.onCancel()}>
         <DialogContent className="sm:max-w-md" onInteractOutside={e => e.preventDefault()}>
             <DialogHeader>
-                <span className="text-[11px] tracking-widest text-muted-foreground">MODEL CALL</span>
+                <span className="type-eyebrow text-muted-foreground">MODEL CALL</span>
                 <DialogTitle className="font-serif">{request?.title}</DialogTitle>
             </DialogHeader>
-            <p className="whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{request?.detail}</p>
+            <p className="whitespace-pre-line type-body text-muted-foreground">{request?.detail}</p>
             <DialogFooter className="mt-2">
                 <Button variant="outline" onClick={p.onCancel}>取消</Button>
                 <Button onClick={() => request?.onConfirm()}>{request?.confirmLabel || '确认'}</Button>

@@ -32,7 +32,7 @@ export default function Topbar(p: Props) {
         <Button variant="ghost" size="icon" className="size-8 lg:hidden" onClick={p.onOpenNav} aria-label="打开导航">
             <Menu size={19}/>
         </Button>
-        <div className="flex min-w-0 items-center gap-2 text-[13px] text-muted-foreground">
+        <div className="flex min-w-0 items-center gap-2 type-body text-muted-foreground">
             <span className="shrink-0">我的创作</span>
             {p.project && <>
                 <span className="hidden shrink-0 text-muted-foreground/50 sm:inline">›</span>
@@ -50,7 +50,7 @@ export default function Topbar(p: Props) {
             </>}
         </div>
         <div className="ml-auto flex items-center gap-2">
-            <div className={cn('flex items-center gap-2 rounded-full border px-2.5 py-1.5 text-[11px]',
+            <div className={cn('flex items-center gap-2 rounded-full border px-2.5 py-1.5 type-caption',
                 state === 'ready' && 'border-moss/25 bg-moss/[0.07] text-moss',
                 state === 'demo' && 'border-amber/30 text-amber',
                 state === 'off' && 'border-danger/30 text-danger')}>

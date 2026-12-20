@@ -62,7 +62,7 @@ export default function PreviewPanel(p: Props) {
     return <section aria-label="生成预览"
                    className="border-b border-amber/25 bg-amber/[0.04] px-5 py-4">
         <div className="mx-auto max-w-[46em] space-y-3">
-            <h3 role="status" className="font-serif text-sm font-medium text-amber">{preview.label}</h3>
+            <h3 role="status" className="font-serif type-body font-medium text-amber">{preview.label}</h3>
             {preview.outline ? (
                 <fieldset disabled={!!p.busy}>
                     <OutlineFields outline={preview.outline}
@@ -70,7 +70,7 @@ export default function PreviewPanel(p: Props) {
                 </fieldset>
             ) : (
                 <textarea aria-label="正文预览"
-                          className="min-h-60 w-full resize-y rounded-md border border-line bg-panel-raised px-3 py-2.5 font-serif text-[17px] leading-[2] focus-visible:outline-2 focus-visible:outline-ring"
+                          className="min-h-60 w-full resize-y rounded-md border border-line bg-panel-raised px-3 py-2.5 font-serif type-reading focus-visible:outline-2 focus-visible:outline-ring"
                           value={preview.text}
                           readOnly={streaming || !preview.revision}
                           onChange={e => p.onPreview({...preview, text: e.target.value})}/>
@@ -92,7 +92,7 @@ export default function PreviewPanel(p: Props) {
                         </Tooltip>
                     </>
                 )}
-                {p.dirty && <small className="text-xs text-muted-foreground">原稿有未保存修改，预览无法采用。可以复制预览内容。</small>}
+                {p.dirty && <small className="type-caption text-muted-foreground">原稿有未保存修改，预览无法采用。可以复制预览内容。</small>}
             </div>
         </div>
     </section>

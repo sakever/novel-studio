@@ -7,13 +7,14 @@ import {
 } from '@/components/ui/alert-dialog'
 import {Button} from '@/components/ui/button'
 import {Dialog, DialogContent, DialogHeader, DialogTitle} from '@/components/ui/dialog'
+import PageHeader from '@/components/composed/PageHeader'
 import MarkdownContent from '@/components/ui/markdown-content'
 import {api} from '@/lib/api'
 import {cn} from '@/lib/utils'
 import type {Methodology} from '@/lib/types'
 
-const fieldClass = 'w-full rounded-[9px] border border-input bg-panel px-3 py-2.5 text-[13px] leading-relaxed outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20'
-const fieldLabel = 'text-xs text-foreground/80'
+const fieldClass = 'w-full rounded-sm border border-input bg-panel px-3 py-2.5 type-body outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20'
+const fieldLabel = 'type-caption text-foreground/80'
 
 type Draft = {
     title: string;
@@ -75,7 +76,7 @@ function Form({initial, submitLabel, busy, onSubmit, onCancel}: {
             <label className="flex flex-col gap-1.5 sm:col-span-2">
                 <span className={fieldLabel}>创作指导（Markdown，可用 ## 分节）</span>
                 <textarea rows={12} maxLength={12000} required value={draft.content}
-                          className={`${fieldClass} min-h-64 resize-y font-mono leading-7`}
+                          className={`${fieldClass} min-h-64 resize-y font-mono`}
                           placeholder={'## 设计目标\n\n说明这个方法要解决的问题。\n\n## 使用方式\n\n给出可执行的步骤与检查标准。'}
                           onChange={e => setDraft({...draft, content: e.target.value})}/>
             </label>
@@ -84,7 +85,7 @@ function Form({initial, submitLabel, busy, onSubmit, onCancel}: {
                 <input maxLength={200} value={draft.source_note} className={fieldClass}
                        onChange={e => setDraft({...draft, source_note: e.target.value})}/>
             </label>
-            <label className="flex items-center gap-2 self-end pb-2 text-[13px]">
+            <label className="flex items-center gap-2 self-end pb-2 type-body">
                 <input type="checkbox" checked={draft.enabled} className="size-4 accent-[var(--primary)]"
                        onChange={e => setDraft({...draft, enabled: e.target.checked})}/>
                 <span>启用（生成时注入上下文）</span>
@@ -218,68 +219,61 @@ export default function MethodologyLibrary() {
     }
 
     return <div className="mx-auto w-full max-w-[1700px] px-4 py-6 sm:px-6 lg:px-7">
-        <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
-            <div>
-                <div className="wb-eyebrow mb-1.5">METHODOLOGY</div>
-                <h1 className="m-0 font-serif text-[25px] font-semibold tracking-tight">写作方法库</h1>
-                <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-muted-foreground">
-                    管理可复用的创作方法。启用后，会在相关创作任务中按需注入上下文。
-                </p>
-                <div className="wb-scope-note">✦ 当前项目专属 · 也可创建跨题材通用方法</div>
-            </div>
-            <Button onClick={() => { setCreating(true); setCreateError('') }} disabled={creating}>
-                <Plus size={15}/>新建方法
-            </Button>
-        </div>
+        <PageHeader eyebrow="METHODOLOGY" title="写作方法库"
+                    description="管理可复用的创作方法。启用后，会在相关创作任务中按需注入上下文。"
+                    note={<div className="wb-scope-note">✦ 当前项目专属 · 也可创建跨题材通用方法</div>}
+                    action={<Button onClick={() => { setCreating(true); setCreateError('') }} disabled={creating}>
+                        <Plus size={15}/>新建方法
+                    </Button>}/>
 
         <div className="mb-3.5 flex flex-wrap items-center gap-2.5">
             <div className="relative w-full max-w-[390px]">
                 <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
                 <input aria-label="搜索方法" value={query} onChange={e => setQuery(e.target.value)}
                        placeholder="搜索方法名称、说明或正文…"
-                       className="h-10 w-full rounded-[10px] border border-line bg-panel pl-9 pr-3 text-[13px] outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20"/>
+                       className="h-10 w-full rounded-sm border border-line bg-panel pl-9 pr-3 type-body outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20"/>
             </div>
-            <span className="text-[11px] text-muted-foreground">
+            <span className="type-caption text-muted-foreground">
                 {items ? `共 ${filtered.length} 项方法` : '正在加载…'}
             </span>
         </div>
 
         {error && (
-            <div className="mb-4 flex items-center gap-3 rounded-[10px] border border-danger/30 bg-danger/10 px-4 py-3 text-sm">
+            <div className="mb-4 flex items-center gap-3 rounded-sm border border-danger/30 bg-danger/10 px-4 py-3 type-body">
                 <AlertCircle size={16} className="shrink-0 text-danger"/>
                 <p role="alert" className="flex-1">{error}</p>
                 <Button variant="outline" size="sm" onClick={() => { setError(''); setAttempt(value => value + 1) }}>重试</Button>
             </div>
         )}
 
-        {!items && !error && <p role="status" className="text-sm text-muted-foreground">正在加载方法库…</p>}
+        {!items && !error && <p role="status" className="type-body text-muted-foreground">正在加载方法库…</p>}
 
         {items && (
             <div className="grid items-stretch gap-4 xl:min-h-[650px] xl:grid-cols-[minmax(300px,390px)_minmax(0,1fr)]">
                 <section className="wb-panel flex flex-col">
                     <div className="flex items-center justify-between border-b border-line px-4 py-3.5">
-                        <strong className="text-[13px]">创作方法 <small className="ml-1 text-[10px] font-normal text-muted-foreground">· {filtered.length} 项</small></strong>
-                        <small className="text-[10px] text-muted-foreground">选择一项查看详情</small>
+                        <strong className="type-body">创作方法 <small className="ml-1 type-caption text-muted-foreground">· {filtered.length} 项</small></strong>
+                        <small className="type-caption text-muted-foreground">选择一项查看详情</small>
                     </div>
                     <div className="flex max-h-[330px] flex-1 flex-col gap-1 overflow-y-auto p-1.5 xl:max-h-[690px]">
                         {filtered.length === 0 && (
-                            <div className="px-4 py-8 text-center text-xs leading-relaxed text-muted-foreground">
+                            <div className="px-4 py-8 text-center type-caption text-muted-foreground">
                                 {items.length === 0 ? '暂无方法包，点击右上角「新建方法」开始。' : '没有匹配的方法，换个关键词试试。'}
                             </div>
                         )}
                         {filtered.map(item => {
                             const active = selected?.id === item.id
                             return <button key={item.id} type="button" onClick={() => select(item.id)}
-                                           className={cn('grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-[10px] border px-3 py-3 text-left transition-colors',
+                                           className={cn('grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-sm border px-3 py-3 text-left transition-colors',
                                                active
                                                    ? 'border-primary/25 bg-primary/15'
                                                    : 'border-transparent hover:bg-white/[0.035]')}>
                                 <span className="min-w-0">
-                                    <b className="block text-[13px] font-semibold leading-normal">{item.title}</b>
-                                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">{item.summary || '尚未填写说明'}</p>
+                                    <b className="block type-body font-semibold">{item.title}</b>
+                                    <p className="mt-1 line-clamp-2 type-caption text-muted-foreground">{item.summary || '尚未填写说明'}</p>
                                     <span className="mt-2 flex items-center gap-2">
-                                        <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] text-primary/90">{item.category}</span>
-                                        <span className={cn('inline-flex items-center gap-1.5 text-[10px]',
+                                        <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 type-caption text-primary/90">{item.category}</span>
+                                        <span className={cn('inline-flex items-center gap-1.5 type-caption',
                                             item.enabled ? 'text-moss' : 'text-muted-foreground')}>
                                             <i className={cn('size-1.5 rounded-full', item.enabled ? 'bg-moss' : 'bg-muted-foreground/60')}/>
                                             {item.enabled ? '已启用' : '已停用'}
@@ -294,31 +288,31 @@ export default function MethodologyLibrary() {
 
                 <section className="wb-panel flex flex-col">
                     {!selected ? (
-                        <div className="flex flex-1 items-center justify-center px-6 py-16 text-sm text-muted-foreground">
+                        <div className="flex flex-1 items-center justify-center px-6 py-16 type-body text-muted-foreground">
                             {items.length === 0 ? '暂无方法，创建第一条写作方法后在这里查看详情。' : '没有可展示的方法。'}
                         </div>
                     ) : <>
                         <div className="border-b border-line px-5 pb-4 pt-5 sm:px-6">
                             <div className="flex flex-wrap items-start justify-between gap-4">
                                 <div className="min-w-0 flex-[1_1_260px]">
-                                    <h2 className="m-0 mb-1.5 font-serif text-[19px] font-semibold tracking-tight">{selected.title}</h2>
-                                    <p className="max-w-[680px] text-xs leading-relaxed text-muted-foreground">
+                                    <h2 className="m-0 mb-1.5 font-serif type-title">{selected.title}</h2>
+                                    <p className="max-w-[680px] type-caption text-muted-foreground">
                                         {selected.summary || '尚未填写说明。'}
                                     </p>
                                     <div className="mt-3 flex flex-wrap gap-1.5">
-                                        <span className="rounded-[7px] border border-line bg-panel-raised px-2.5 py-1.5 text-[11px] text-foreground/80">
+                                        <span className="rounded-sm border border-line bg-panel-raised px-2.5 py-1.5 type-caption text-foreground/80">
                                             <strong className="mr-1 font-semibold">分类</strong>{selected.category || '未分类'}
                                         </span>
-                                        <span className="rounded-[7px] border border-line bg-panel-raised px-2.5 py-1.5 text-[11px] text-foreground/80">
+                                        <span className="rounded-sm border border-line bg-panel-raised px-2.5 py-1.5 type-caption text-foreground/80">
                                             <strong className="mr-1 font-semibold">适用题材</strong>{selected.genres.length ? selected.genres.join('、') : '全部题材'}
                                         </span>
-                                        <span className="rounded-[7px] border border-line bg-panel-raised px-2.5 py-1.5 text-[11px] text-foreground/80">
+                                        <span className="rounded-sm border border-line bg-panel-raised px-2.5 py-1.5 type-caption text-foreground/80">
                                             <strong className="mr-1 font-semibold">上下文</strong>{selected.enabled ? '生成时注入' : '未注入'}
                                         </span>
                                     </div>
                                 </div>
                                 <div className="flex flex-wrap items-center justify-end gap-2">
-                                    <span className={cn('inline-flex items-center gap-1.5 text-[11px]',
+                                    <span className={cn('inline-flex items-center gap-1.5 type-caption',
                                         selected.enabled ? 'text-moss' : 'text-muted-foreground')}>
                                         <i className={cn('size-1.5 rounded-full', selected.enabled ? 'bg-moss' : 'bg-muted-foreground/60')}/>
                                         {selected.enabled ? '已启用' : '已停用'}
@@ -337,8 +331,8 @@ export default function MethodologyLibrary() {
                                     </Button>
                                 </div>
                             </div>
-                            {actionError && <p role="alert" className="mt-3 text-xs text-danger">{actionError}</p>}
-                            {notice && <p role="status" className="mt-3 text-xs text-moss">{notice}</p>}
+                            {actionError && <p role="alert" className="mt-3 type-caption text-danger">{actionError}</p>}
+                            {notice && <p role="status" className="mt-3 type-caption text-moss">{notice}</p>}
                         </div>
 
                         {editing ? (
@@ -351,14 +345,14 @@ export default function MethodologyLibrary() {
                             <div className="max-w-[960px] flex-1 px-5 pb-7 pt-5 sm:px-6">
                                 {selected.content.trim()
                                     ? <MarkdownContent content={selected.content} skipFirstH1={selected.title}/>
-                                    : <p className="mb-5 text-sm text-muted-foreground">这条方法还没有填写创作指导。</p>}
+                                    : <p className="mb-5 type-body text-muted-foreground">这条方法还没有填写创作指导。</p>}
                                 <div className="wb-callout">
                                     使用原则：方法论是写作辅助，不是僵化公式。根据当前题材、剧情阶段和作者意图选择性应用。
                                 </div>
                             </div>
                         )}
 
-                        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3 text-[11px] text-muted-foreground">
+                        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3 type-caption text-muted-foreground">
                             <span>
                                 {selected.is_builtin ? '内置方法' : '项目内方法'}
                                 {selected.source_note ? ` · ${selected.source_note}` : ''}
@@ -376,10 +370,10 @@ export default function MethodologyLibrary() {
                     <span className="wb-eyebrow">NEW METHOD</span>
                     <DialogTitle className="font-serif">新建方法</DialogTitle>
                 </DialogHeader>
-                <p className="text-xs leading-relaxed text-muted-foreground">
+                <p className="type-caption text-muted-foreground">
                     方法会作为可复用指导，在启用且符合适用题材时进入创作上下文。
                 </p>
-                {createError && <p role="alert" className="text-xs text-danger">{createError}</p>}
+                {createError && <p role="alert" className="type-caption text-danger">{createError}</p>}
                 <div className="max-h-[65vh] overflow-y-auto pr-1">
                     <Form initial={EMPTY_DRAFT} submitLabel="创建方法" busy={createBusy}
                           onSubmit={create} onCancel={() => setCreating(false)}/>

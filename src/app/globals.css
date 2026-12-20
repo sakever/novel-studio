@@ -37,7 +37,39 @@
     --popover: #20253a;
     --popover-foreground: #eef0fb;
 
-    --radius: 0.6875rem;
+    --radius: 0.75rem;
+
+    /* 字阶 token：业务组件只使用 type-* 工具类，不直接写 text-[Npx] */
+    --type-display-size: 24px;
+    --type-display-line: 1.25;
+    --type-display-weight: 600;
+    --type-display-tracking: -0.02em;
+
+    --type-title-size: 19px;
+    --type-title-line: 1.4;
+    --type-title-weight: 600;
+    --type-title-tracking: -0.01em;
+
+    --type-heading-size: 15px;
+    --type-heading-line: 1.5;
+    --type-heading-weight: 600;
+
+    --type-body-size: 14px;
+    --type-body-line: 1.65;
+    --type-body-weight: 400;
+
+    --type-caption-size: 12px;
+    --type-caption-line: 1.5;
+    --type-caption-weight: 400;
+
+    --type-eyebrow-size: 11px;
+    --type-eyebrow-line: 1.4;
+    --type-eyebrow-weight: 500;
+    --type-eyebrow-tracking: 0.12em;
+
+    --type-reading-size: 17px;
+    --type-reading-line: 1.9;
+    --type-reading-weight: 400;
 }
 
 @theme inline {
@@ -72,9 +104,57 @@
     --font-sans: "Segoe UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
     --font-serif: "Noto Serif SC", "Source Han Serif SC", "SimSun", serif;
 
+    --radius-xs: 0.25rem;
     --radius-sm: calc(var(--radius) - 2px);
     --radius-md: var(--radius);
     --radius-lg: calc(var(--radius) + 2px);
+
+    --shadow-panel: 0 16px 44px rgb(0 0 0 / 0.24);
+}
+
+@utility type-display {
+    font-size: var(--type-display-size);
+    line-height: var(--type-display-line);
+    font-weight: var(--type-display-weight);
+    letter-spacing: var(--type-display-tracking);
+}
+
+@utility type-title {
+    font-size: var(--type-title-size);
+    line-height: var(--type-title-line);
+    font-weight: var(--type-title-weight);
+    letter-spacing: var(--type-title-tracking);
+}
+
+@utility type-heading {
+    font-size: var(--type-heading-size);
+    line-height: var(--type-heading-line);
+    font-weight: var(--type-heading-weight);
+}
+
+@utility type-body {
+    font-size: var(--type-body-size);
+    line-height: var(--type-body-line);
+    font-weight: var(--type-body-weight);
+}
+
+@utility type-caption {
+    font-size: var(--type-caption-size);
+    line-height: var(--type-caption-line);
+    font-weight: var(--type-caption-weight);
+}
+
+@utility type-eyebrow {
+    font-size: var(--type-eyebrow-size);
+    line-height: var(--type-eyebrow-line);
+    font-weight: var(--type-eyebrow-weight);
+    letter-spacing: var(--type-eyebrow-tracking);
+}
+
+@utility type-reading {
+    font-size: var(--type-reading-size);
+    line-height: var(--type-reading-line);
+    font-weight: var(--type-reading-weight);
 }
 
 @layer base {
@@ -99,14 +179,16 @@
 .wb-panel {
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: var(--radius-lg);
     overflow: hidden;
     min-width: 0;
 }
 
 .wb-eyebrow {
-    font-size: 11px;
-    letter-spacing: 0.14em;
+    font-size: var(--type-eyebrow-size);
+    line-height: var(--type-eyebrow-line);
+    font-weight: var(--type-eyebrow-weight);
+    letter-spacing: var(--type-eyebrow-tracking);
     text-transform: uppercase;
     color: var(--muted-foreground);
 }
@@ -121,7 +203,8 @@
     border: 1px solid color-mix(in oklab, var(--primary) 20%, transparent);
     background: color-mix(in oklab, var(--primary) 9%, transparent);
     color: color-mix(in oklab, var(--primary) 45%, var(--foreground));
-    font-size: 11px;
+    font-size: var(--type-caption-size);
+    line-height: var(--type-caption-line);
 }
 
 .doc-section {
@@ -133,8 +216,9 @@
     align-items: center;
     gap: 8px;
     margin: 0 0 10px;
-    font-size: 14px;
-    font-weight: 700;
+    font-size: var(--type-heading-size);
+    line-height: var(--type-heading-line);
+    font-weight: var(--type-heading-weight);
 }
 
 .doc-section h3::before {
@@ -149,7 +233,7 @@
 .doc-section p {
     margin: 0 0 8px;
     color: color-mix(in oklab, var(--foreground) 86%, transparent);
-    font-size: 13px;
+    font-size: var(--type-body-size);
     line-height: 1.9;
     white-space: pre-wrap;
 }
@@ -159,7 +243,7 @@
     margin: 7px 0;
     padding-left: 19px;
     color: color-mix(in oklab, var(--foreground) 86%, transparent);
-    font-size: 13px;
+    font-size: var(--type-body-size);
     line-height: 1.9;
 }
 
@@ -187,11 +271,11 @@
 .wb-callout {
     border: 1px solid color-mix(in oklab, var(--primary) 20%, transparent);
     background: color-mix(in oklab, var(--primary) 8%, transparent);
-    border-radius: 10px;
+    border-radius: var(--radius-sm);
     padding: 13px 15px;
     color: color-mix(in oklab, var(--primary) 28%, var(--foreground));
-    font-size: 12px;
-    line-height: 1.7;
+    font-size: var(--type-caption-size);
+    line-height: var(--type-caption-line);
 }
 
 .wb-timeline {
@@ -223,19 +307,19 @@
 
 /* 章节工作台 hero 头区渐变背景（效果图风格） */
 .hero-banner {
-    background-image: radial-gradient(ellipse at 85% 20%, rgba(121, 104, 255, 0.22), transparent 60%),
-    linear-gradient(90deg, rgba(21, 24, 43, 0.96) 0%, rgba(27, 28, 52, 0.74) 38%, rgba(24, 24, 48, 0.18) 100%);
+    background-image: radial-gradient(ellipse at 85% 20%, color-mix(in oklab, var(--primary) 22%, transparent), transparent 60%),
+    linear-gradient(90deg, color-mix(in oklab, var(--panel) 96%, transparent) 0%, color-mix(in oklab, var(--secondary) 74%, transparent) 38%, color-mix(in oklab, var(--secondary) 18%, transparent) 100%);
 }
 
 /* 创作助手卡片的角落辉光 */
 .ai-rail-glow {
-    background-image: radial-gradient(ellipse at 100% 100%, rgba(101, 81, 235, 0.22), transparent 45%);
+    background-image: radial-gradient(ellipse at 100% 100%, color-mix(in oklab, var(--primary) 22%, transparent), transparent 45%);
 }
 
 /* 自定义滚动条，贴合深空工作台（正文长文滚动时不再露出系统默认滚动条） */
 * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(150, 155, 184, 0.32) transparent;
+    scrollbar-color: color-mix(in oklab, var(--muted-foreground) 32%, transparent) transparent;
 }
 ::-webkit-scrollbar {
     width: 10px;
@@ -245,13 +329,13 @@
     background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-    background: rgba(150, 155, 184, 0.28);
+    background: color-mix(in oklab, var(--muted-foreground) 28%, transparent);
     border-radius: 999px;
     border: 2px solid transparent;
     background-clip: padding-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-    background: rgba(150, 155, 184, 0.5);
+    background: color-mix(in oklab, var(--muted-foreground) 50%, transparent);
     background-clip: padding-box;
 }
 ::-webkit-scrollbar-corner {

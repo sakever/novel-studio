@@ -1,12 +1,13 @@
 import {useMemo, useState} from 'react'
 import {Check, Pencil, Trash2, X} from 'lucide-react'
 import {Button} from '@/components/ui/button'
+import PageHeader from '@/components/composed/PageHeader'
 import {cn, formatDateTime} from '@/lib/utils'
 import type {Memory} from '@/lib/types'
 
-const fieldClass = 'w-full rounded-[9px] border border-line bg-panel px-2.5 py-2 text-[13px] outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20'
-const cardClass = 'rounded-[10px] border border-line bg-panel-raised/40 px-4 py-3 text-sm'
-const chipClass = 'inline-block rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] text-primary/90'
+const fieldClass = 'w-full rounded-sm border border-line bg-panel px-2.5 py-2 type-body outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20'
+const cardClass = 'rounded-sm border border-line bg-panel-raised/40 px-4 py-3 type-body'
+const chipClass = 'inline-block rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 type-caption text-primary/90'
 
 const EVENT_TYPE_LABEL: Record<string, string> = {
     story_event: '故事事件',
@@ -30,12 +31,12 @@ const FORESHADOW_STATUS_LABEL: Record<string, string> = {
 }
 
 const Empty = ({children}: { children: React.ReactNode }) =>
-    <div className="rounded-[10px] border border-dashed border-line px-4 py-5 text-sm text-muted-foreground">{children}</div>
+    <div className="rounded-sm border border-dashed border-line px-4 py-5 type-body text-muted-foreground">{children}</div>
 
 function CardActions({onEdit, onDelete, editing}: { onEdit: () => void; onDelete: () => void; editing: boolean }) {
     const [confirming, setConfirming] = useState(false)
     if (editing) return null
-    if (confirming) return <span className="flex items-center gap-1 text-xs">
+    if (confirming) return <span className="flex items-center gap-1 type-caption">
         <span className="text-muted-foreground">确认删除？</span>
         <Button variant="destructive" size="xs" onClick={onDelete}>删除</Button>
         <Button variant="ghost" size="xs" onClick={() => setConfirming(false)}>取消</Button>
@@ -57,7 +58,7 @@ function SummaryCard({s, onEdit}: { s: any; onEdit: (summary: string) => void })
     return <div className={cardClass}>
         <div className="flex items-start justify-between gap-2">
             <div>
-                <span className="text-xs text-primary/90">第 {s.number} 章</span>
+                <span className="type-caption text-primary/90">第 {s.number} 章</span>
                 <b className="ml-2 font-serif">{s.title}</b>
             </div>
             {!editing && <Button variant="ghost" size="icon-xs" title="编辑摘要" aria-label="编辑摘要"
@@ -75,7 +76,7 @@ function SummaryCard({s, onEdit}: { s: any; onEdit: (summary: string) => void })
                 </div>
             </div>
         ) : (
-            <p className="mt-1.5 leading-relaxed text-foreground/85">{s.summary}</p>
+            <p className="mt-1.5 text-foreground/85">{s.summary}</p>
         )}
     </div>
 }
@@ -91,13 +92,13 @@ function EventRow({e, subjectName, onUpdate, onDelete}: {
     const start = () => { setDraft({description: e.description, story_time: e.story_time || '', event_type: e.event_type}); setEditing(true) }
     const typeLabel = EVENT_TYPE_LABEL[e.event_type] || e.event_type || '故事事件'
     return <div className="grid gap-2 border-b border-line/70 py-4 first:pt-0 last:border-0 last:pb-0 sm:grid-cols-[85px_minmax(0,1fr)] sm:gap-3.5">
-        <div className="text-[10px] leading-relaxed text-muted-foreground">
+        <div className="type-caption text-muted-foreground">
             <div>第 {e.chapter_number} 章</div>
             {(e.story_time || e.created_at) && <div>{e.story_time || formatDateTime(e.created_at)}</div>}
         </div>
         <div className="min-w-0">
             <div className="flex items-start justify-between gap-2">
-                <b className="text-xs font-semibold leading-relaxed">{subjectName ? `${subjectName} · ${typeLabel}` : typeLabel}</b>
+                <b className="type-caption font-semibold">{subjectName ? `${subjectName} · ${typeLabel}` : typeLabel}</b>
                 <CardActions editing={editing} onEdit={start} onDelete={onDelete}/>
             </div>
             {editing ? (
@@ -115,7 +116,7 @@ function EventRow({e, subjectName, onUpdate, onDelete}: {
                 </div>
             ) : (
                 <>
-                    <p className="mt-1.5 text-xs leading-relaxed text-foreground/80">{e.description}</p>
+                    <p className="mt-1.5 type-caption text-foreground/80">{e.description}</p>
                     <span className={cn(chipClass, 'mt-2')}>{typeLabel}</span>
                 </>
             )}
@@ -159,8 +160,8 @@ function ForeshadowCard({f, onUpdate, onDelete}: { f: any; onUpdate: (patch: any
                 </div>
             ) : (
                 <>
-                    <p className="mt-1 text-xs leading-relaxed text-foreground/80">{f.description}</p>
-                    <small className="mt-1.5 block text-[10px] text-muted-foreground">
+                    <p className="mt-1 type-caption text-foreground/80">{f.description}</p>
+                    <small className="mt-1.5 block type-caption text-muted-foreground">
                         第 {f.introduced_chapter} 章 · {FORESHADOW_STATUS_LABEL[f.status] || f.status}
                         {f.planned_payoff ? ` · 计划回收：${f.planned_payoff}` : ''}
                     </small>
@@ -176,7 +177,7 @@ function KnowledgeCard({k, onUpdate, onDelete}: { k: any; onUpdate: (patch: any)
     const start = () => { setDraft({character_name: k.character_name, fact: k.fact, source: k.source || '', certainty: k.certainty}); setEditing(true) }
     return <div className={cardClass}>
         <div className="flex items-start justify-between gap-2">
-            <span className="text-xs text-primary/90">第 {k.chapter_number} 章 · {k.character_name}</span>
+            <span className="type-caption text-primary/90">第 {k.chapter_number} 章 · {k.character_name}</span>
             <CardActions editing={editing} onEdit={start} onDelete={onDelete}/>
         </div>
         {editing ? (
@@ -198,8 +199,8 @@ function KnowledgeCard({k, onUpdate, onDelete}: { k: any; onUpdate: (patch: any)
             </div>
         ) : (
             <>
-                <p className="mt-1.5 text-xs leading-relaxed text-foreground/80">{k.fact}</p>
-                <small className="mt-1.5 block text-[10px] text-muted-foreground">
+                <p className="mt-1.5 type-caption text-foreground/80">{k.fact}</p>
+                <small className="mt-1.5 block type-caption text-muted-foreground">
                     来源：{k.source || '未注明'} · 确定性：{k.certainty}
                 </small>
             </>
@@ -247,21 +248,16 @@ export default function MemoryView(p: Props) {
     ]
 
     return <div className="mx-auto w-full max-w-[1700px] px-4 py-6 sm:px-6 lg:px-7">
-        <div className="mb-5">
-            <div className="wb-eyebrow mb-1.5">STORY MEMORY</div>
-            <h1 className="m-0 font-serif text-[25px] font-semibold tracking-tight">记忆中心</h1>
-            <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-muted-foreground">
-                按事件、人物状态和伏笔追踪故事事实；待审核内容不会自动进入正式记忆。
-            </p>
-        </div>
+        <PageHeader eyebrow="STORY MEMORY" title="记忆中心"
+                    description="按事件、人物状态和伏笔追踪故事事实；待审核内容不会自动进入正式记忆。"/>
 
         <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_300px]">
             <div className="min-w-0 space-y-4">
                 {p.children.length > 0 && (
                     <section className="space-y-3">
                         <div className="flex items-center gap-2">
-                            <h2 className="m-0 font-serif text-[15px] font-semibold">待审核记忆提案</h2>
-                            <small className="text-[11px] text-muted-foreground">· {pending} 条待确认</small>
+                            <h2 className="m-0 font-serif type-heading">待审核记忆提案</h2>
+                            <small className="type-caption text-muted-foreground">· {pending} 条待确认</small>
                         </div>
                         {p.children}
                     </section>
@@ -272,13 +268,13 @@ export default function MemoryView(p: Props) {
                          className="flex flex-wrap items-center gap-x-1 border-b border-line px-2 sm:px-4">
                         {tabs.map(([key, label, count]) => (
                             <button key={key} type="button" role="tab" aria-selected={tab === key}
-                                    className={cn('relative h-12 shrink-0 px-2 text-xs font-medium transition-colors sm:px-2.5',
+                                    className={cn('relative h-12 shrink-0 px-2 type-caption font-medium transition-colors sm:px-2.5',
                                         tab === key
                                             ? 'text-foreground after:absolute after:inset-x-1.5 after:bottom-0 after:h-[3px] after:rounded-full after:bg-primary'
                                             : 'text-muted-foreground hover:text-foreground')}
                                     onClick={() => setTab(key)}>
                                 {label}
-                                <span className="ml-1 text-[10px] text-muted-foreground">{count}</span>
+                                <span className="ml-1 type-caption text-muted-foreground">{count}</span>
                             </button>
                         ))}
                     </div>
@@ -334,28 +330,28 @@ export default function MemoryView(p: Props) {
 
             <aside className="space-y-3.5">
                 <section className="wb-panel p-4">
-                    <h3 className="m-0 mb-2.5 text-xs font-semibold">记忆状态</h3>
-                    <p className="m-0 text-[11px] leading-relaxed text-muted-foreground">
+                    <h3 className="m-0 mb-2.5 type-caption font-semibold">记忆状态</h3>
+                    <p className="m-0 type-caption text-muted-foreground">
                         当前已确认事件 {events.length} 项；章节摘要 {summaries.length} 项；人物知识 {knowledge.length} 项；未回收伏笔 {unresolved} 项。
                     </p>
                     <div className="my-3.5 h-px bg-line"/>
-                    <h3 className="m-0 mb-2.5 text-xs font-semibold">待审核记忆</h3>
-                    <p className="m-0 text-[11px] leading-relaxed text-muted-foreground">
+                    <h3 className="m-0 mb-2.5 type-caption font-semibold">待审核记忆</h3>
+                    <p className="m-0 type-caption text-muted-foreground">
                         {pending > 0
                             ? `有 ${pending} 条提案等待确认或丢弃。未批准的提案不会更新人物状态、事件账本或伏笔索引。`
                             : '当前没有待审核提案。正文完成后可在创作工作台提取记忆提案，再逐项确认。'}
                     </p>
                     <Button className="mt-3 w-full" size="sm" onClick={p.onGoStudio}>前往当前章节 →</Button>
                     <div className="my-3.5 h-px bg-line"/>
-                    <h3 className="m-0 mb-2.5 text-xs font-semibold">作者拥有最终事实权</h3>
-                    <p className="m-0 text-[11px] leading-relaxed text-muted-foreground">
+                    <h3 className="m-0 mb-2.5 type-caption font-semibold">作者拥有最终事实权</h3>
+                    <p className="m-0 type-caption text-muted-foreground">
                         只有作者批准的内容才进入正式事实库；已批准的记忆可在此手动订正，发生冲突时保留旧事实并回查正文。
                     </p>
                 </section>
 
                 <section className="wb-panel p-4">
-                    <h3 className="m-0 mb-2.5 text-xs font-semibold">检索范围</h3>
-                    <p className="m-0 text-[11px] leading-relaxed text-muted-foreground">
+                    <h3 className="m-0 mb-2.5 type-caption font-semibold">检索范围</h3>
+                    <p className="m-0 type-caption text-muted-foreground">
                         章节与已批准的事件、人物知识、伏笔、人物和实体档案均可按关键词检索；待审核提案不参与检索，语义检索为后续能力。
                     </p>
                 </section>

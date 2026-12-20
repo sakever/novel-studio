@@ -34,26 +34,26 @@ export default function ProposalCard(p: Props) {
     ]
     const number = p.chapters.find(c => c.id === p.proposal.chapter_id)?.number ?? '—'
     const approveDisabled = !!p.busy || p.dirty || (is_demo && !p.project?.is_demo)
-    return <article className="space-y-3 rounded-lg border border-moss/25 border-l-2 border-l-moss bg-panel p-5 text-sm">
+    return <article className="space-y-3 rounded-lg border border-moss/25 border-l-2 border-l-moss bg-panel p-5 type-body">
         <div className="flex items-center gap-2">
-            <h3 className="font-serif text-base">第 {number} 章 · 待确认记忆</h3>
-            {is_demo && !p.project?.is_demo && <Badge variant="outline" className="text-[11px] text-amber">演示提案</Badge>}
+            <h3 className="font-serif type-heading">第 {number} 章 · 待确认记忆</h3>
+            {is_demo && !p.project?.is_demo && <Badge variant="outline" className="type-caption text-amber">演示提案</Badge>}
         </div>
-        <p className="font-serif leading-relaxed text-foreground/90">{payload.summary}</p>
+        <p className="font-serif text-foreground/90">{payload.summary}</p>
         {sections.map(([title, items]) => items?.length ? (
             <div key={title} className="space-y-1">
-                <b className="text-xs font-medium text-muted-foreground">{title}</b>
+                <b className="type-caption font-medium text-muted-foreground">{title}</b>
                 <ul className="list-disc space-y-0.5 pl-5 text-foreground/85">
                     {items.map((item, i) => <li key={i}>{item}</li>)}
                 </ul>
             </div>
         ) : null)}
         {p.replacesConfirmed &&
-            <p className="rounded-md border border-amber/30 bg-amber/10 px-2.5 py-1.5 text-xs text-amber">
+            <p className="rounded-md border border-amber/30 bg-amber/10 px-2.5 py-1.5 type-caption text-amber">
                 本章已有已确认记忆。确认后将以本提案替换本章原先确认的摘要、事件、人物/实体状态与伏笔。
             </p>}
         {is_demo && !p.project?.is_demo &&
-            <p className="text-xs text-muted-foreground">配置模型并重新提取后，才能确认这章的记忆。</p>}
+            <p className="type-caption text-muted-foreground">配置模型并重新提取后，才能确认这章的记忆。</p>}
         <div className="flex items-center gap-2 pt-1">
             <AlertDialog>
                 <AlertDialogTrigger asChild>

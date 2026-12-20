@@ -27,6 +27,13 @@ npm run dev
 - 章节保存需保留 `expected_revision` 乐观并发检查；正文生成需保留 SSE 流和 AbortSignal 停止能力。
 - 维护 API 路径时同步检查 `src/lib/api.ts` 的调用点。
 
+## UI 规范（UI 任务开始前必读）
+
+- 执行清单、`type-*` 字阶白名单、语义色/圆角/间距 token、目录约定、composed 与范本登记表，统一维护在 `~/.claude/skills/personal-development-workflow/references/ui-workflow.md` 的「Novel Studio」章节；开始前先读该章节与 `src/app/globals.css`，并运行 `npx shadcn@latest info --json`
+- 硬禁：`text-[Npx]`、手写 `text-xs/sm/base/...` 字号、`gap-[Npx]`/`p-[Npx]`/`m-[Npx]`、第二套圆角值、内联 style 写颜色、裸 div 手拼按钮/卡片样式、叠 `text-* font-* leading-*` 拼字阶
+- 取积木先查后装：复用 `components/ui`、`components/composed`；新组件/区块用 shadcn MCP（全局用户级配置）搜索预览或 `npx shadcn@latest add <item>`，装完立刻归一化
+- 维护规则：新增/改 token 或约定 → 写回 `globals.css` 与 ui-workflow.md 的「Novel Studio」章节；新增 composed/范本在对应登记表补一行；本节只保留指针与硬禁，不重复维护完整白名单
+
 ## 产品原则
 
 - 本地优先，避免无必要云端依赖。

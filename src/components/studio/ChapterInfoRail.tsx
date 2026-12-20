@@ -27,8 +27,8 @@ const STATUS_LABEL: Record<string, string> = {
 }
 
 const railCard = 'wb-panel p-4'
-const lineLabel = 'text-xs text-muted-foreground'
-const lineValue = 'text-xs font-medium text-foreground/90'
+const lineLabel = 'type-caption text-muted-foreground'
+const lineValue = 'type-caption font-medium text-foreground/90'
 
 /** 章节工作台右侧栏：章节信息 + 创作助手（全部真实数据与操作） */
 export default function ChapterInfoRail(p: Props) {
@@ -42,13 +42,13 @@ export default function ChapterInfoRail(p: Props) {
     const hasPlaceholder = /\{[\s\S]*?\}/.test(chapter.body)
     return <div className="space-y-4">
         <section className={railCard}>
-            <h2 className="mb-3 flex items-center gap-2 border-b border-line pb-3 text-sm font-bold">
+            <h2 className="mb-3 flex items-center gap-2 border-b border-line pb-3 type-heading">
                 <BookOpen size={16} className="text-primary"/>章节信息
             </h2>
             <div className="space-y-2">
                 <div className="flex items-center justify-between">
                     <span className={lineLabel}>章节状态</span>
-                    <span className="flex items-center gap-1.5 text-xs font-medium text-primary">
+                    <span className="flex items-center gap-1.5 type-caption font-medium text-primary">
                         <i className="size-1.5 rounded-full bg-primary"/>
                         {STATUS_LABEL[chapter.status] || chapter.status}
                     </span>
@@ -68,7 +68,7 @@ export default function ChapterInfoRail(p: Props) {
             </div>
             {project && (
                 <div className="mt-4 border-t border-line pt-3">
-                    <div className="mb-1.5 flex items-center justify-between text-xs">
+                    <div className="mb-1.5 flex items-center justify-between type-caption">
                         <span className={lineLabel}>项目进度</span>
                         <strong className={lineValue}>{formatNumber(project.total_words || 0)} / {formatNumber(project.target_words || 0)} 字</strong>
                     </div>
@@ -80,7 +80,7 @@ export default function ChapterInfoRail(p: Props) {
         </section>
 
         <section className={`${railCard} ai-rail-glow relative overflow-hidden`}>
-            <h2 className="mb-4 flex items-center gap-2 text-sm font-bold">
+            <h2 className="mb-4 flex items-center gap-2 type-heading">
                 <Sparkles size={17} className="text-primary"/>创作助手
             </h2>
             <div className="space-y-2">
@@ -108,21 +108,21 @@ export default function ChapterInfoRail(p: Props) {
                     <WandSparkles size={15}/>填充 {'{}'} 片段
                 </Button>
             </div>
-            <p className="mt-4 border-t border-line pt-3 text-[11px] leading-relaxed text-muted-foreground">
+            <p className="mt-4 border-t border-line pt-3 type-caption text-muted-foreground">
                 未配置 API？点「查看生成入参」→「复制全部」，粘贴到网页 AI 即可生成正文。站内生成结果需「采用并保存」后才会写入正文。
             </p>
         </section>
 
         {p.fillResult && (
             <section className={railCard}>
-                <h2 className="mb-3 flex items-center justify-between gap-2 border-b border-line pb-3 text-sm font-bold">
+                <h2 className="mb-3 flex items-center justify-between gap-2 border-b border-line pb-3 type-heading">
                     <span className="flex items-center gap-2"><WandSparkles size={15} className="text-primary"/>片段补写</span>
-                    <span className="text-[11px] font-normal text-muted-foreground">填入正文</span>
+                    <span className="type-caption font-normal text-muted-foreground">填入正文</span>
                 </h2>
-                <p className="mb-2 text-[11px] leading-relaxed text-muted-foreground">
+                <p className="mb-2 type-caption text-muted-foreground">
                     写作要求：{p.fillResult.instruction}
                 </p>
-                <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-panel-raised px-3 py-2.5 font-serif text-[13px] leading-relaxed">{p.fillResult.fragment}</pre>
+                <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-panel-raised px-3 py-2.5 font-serif type-body">{p.fillResult.fragment}</pre>
                 <div className="mt-3 flex gap-2">
                     <Button size="sm" className="flex-1" disabled={!!busy} onClick={p.onApplyFill}>
                         <Check size={15}/>回填到正文
@@ -131,7 +131,7 @@ export default function ChapterInfoRail(p: Props) {
                         <Copy size={14}/>复制
                     </Button>
                 </div>
-                <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">回填会替换正文中第一个 {'{}'} 占位；替换后记得保存（Ctrl+S）。</p>
+                <p className="mt-2 type-caption text-muted-foreground">回填会替换正文中第一个 {'{}'} 占位；替换后记得保存（Ctrl+S）。</p>
             </section>
         )}
     </div>

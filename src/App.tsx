@@ -7,9 +7,10 @@ import {Toaster} from '@/components/ui/sonner'
 import {TooltipProvider} from '@/components/ui/tooltip'
 import {Button} from '@/components/ui/button'
 import {Sheet, SheetContent, SheetTitle} from '@/components/ui/sheet'
-import Sidebar from '@/components/layout/Sidebar'
-import Topbar from '@/components/layout/Topbar'
-import OfflineBanner from '@/components/layout/OfflineBanner'
+import Sidebar from '@/components/layouts/Sidebar'
+import Topbar from '@/components/layouts/Topbar'
+import OfflineBanner from '@/components/layouts/OfflineBanner'
+import PageHeader from '@/components/composed/PageHeader'
 import ChapterDesk from '@/components/studio/ChapterDesk'
 import ChapterInfoRail from '@/components/studio/ChapterInfoRail'
 import SearchRail from '@/components/studio/SearchRail'
@@ -598,12 +599,12 @@ function App() {
                 {offline && <OfflineBanner busy={busy === 'reconnect'} onReconnect={reconnect}/>}
 
                 {!project ? <div className="flex flex-1 flex-col items-center justify-center gap-5 px-6 text-center">
-                    <div className="flex size-16 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                    <div className="flex size-16 items-center justify-center rounded-lg bg-primary/10 text-primary">
                         <BookOpen size={38}/>
                     </div>
                     <div>
-                        <h1 className="font-serif text-2xl">开始写第一章</h1>
-                        <p className="mt-2 text-sm text-muted-foreground">从一句故事设想开始，或打开示例，试写并确认一章。</p>
+                        <h1 className="font-serif type-display">开始写第一章</h1>
+                        <p className="mt-2 type-body text-muted-foreground">从一句故事设想开始，或打开示例，试写并确认一章。</p>
                     </div>
                     <div className="flex gap-3">
                         <Button size="lg" onClick={() => setModal('project')}><Plus size={17}/>创建小说</Button>
@@ -614,16 +615,9 @@ function App() {
                     {view === 'studio' && (
                         <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-6 lg:px-7 xl:flex-row">
                             <div className="flex min-w-0 flex-1 flex-col">
-                                <div className="mb-5 flex items-end justify-between gap-4">
-                                    <div>
-                                        <div className="wb-eyebrow mb-1.5">CREATIVE WORKSPACE</div>
-                                        <h1 className="m-0 font-serif text-[25px] font-semibold tracking-tight">{project.title}</h1>
-                                        <p className="mt-1.5 text-[13px] text-muted-foreground">
-                                            {chapters.length} 章 · {formatNumber(totalWordCount)} 字 · 目标 {percent}%
-                                        </p>
-                                    </div>
-                                    <Button variant="outline" onClick={openChapterModal}><FilePlus2 size={16}/>新建章节</Button>
-                                </div>
+                                <PageHeader eyebrow="CREATIVE WORKSPACE" title={project.title}
+                                            description={<>{chapters.length} 章 · {formatNumber(totalWordCount)} 字 · 目标 {percent}%</>}
+                                            action={<Button variant="outline" onClick={openChapterModal}><FilePlus2 size={16}/>新建章节</Button>}/>
                                 {chapter ? (
                                     <ChapterDesk chapter={chapter} preview={preview} busy={busy} dirty={dirty}
                                                  confirmed={confirmed} tab={activeEditor} onTab={setActiveEditor}
@@ -640,8 +634,8 @@ function App() {
                                 ) : (
                                     <div
                                         className="flex flex-1 flex-col items-center justify-center gap-4 rounded-lg border border-dashed border-line px-6 py-16 text-center">
-                                        <h3 className="font-serif text-lg">故事从第一章开始</h3>
-                                        <p className="text-sm text-muted-foreground">先写下第一个冲突，其他设定可以随时补充。</p>
+                                        <h3 className="font-serif type-title">故事从第一章开始</h3>
+                                        <p className="type-body text-muted-foreground">先写下第一个冲突，其他设定可以随时补充。</p>
                                         <Button onClick={openChapterModal}><Plus size={16}/>新建第一章</Button>
                                     </div>
                                 )}

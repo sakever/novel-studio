@@ -39,9 +39,9 @@ const STATUS_LABEL: Record<string, string> = {
     planning: '规划中', draft: '正文草稿', reviewed: '已审阅', published: '已定稿',
 }
 
-const fieldLabel = 'text-xs text-muted-foreground'
-const fieldInput = 'h-10 w-full rounded-lg border border-input bg-panel-raised px-3 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20'
-const fieldReadonly = 'flex h-10 w-full items-center rounded-lg border border-line bg-black/15 px-3 text-sm text-foreground/85'
+const fieldLabel = 'type-caption text-muted-foreground'
+const fieldInput = 'h-10 w-full rounded-lg border border-input bg-panel-raised px-3 type-body outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20'
+const fieldReadonly = 'flex h-10 w-full items-center rounded-lg border border-line bg-black/15 px-3 type-body text-foreground/85'
 
 export default function ChapterDesk(p: Props) {
     const {chapter, busy, tab, confirmed, dirty} = p
@@ -53,19 +53,19 @@ export default function ChapterDesk(p: Props) {
     const wordCount = formatNumber(bodyWords)
     const minutes = Math.max(1, Math.round(bodyWords / 300))
     return <section
-        className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-line bg-panel shadow-[0_16px_44px_rgba(0,0,0,.24)]">
+        className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-panel shadow-panel">
         {/* hero 头区：章节定位 + 保存入口 */}
         <header className="hero-banner relative flex items-center gap-5 border-b border-line px-7 py-6">
             <div aria-hidden
-                 className="grid size-14 shrink-0 place-items-center rounded-2xl border border-primary/25 bg-primary/15 text-primary">
+                 className="grid size-14 shrink-0 place-items-center rounded-lg border border-primary/25 bg-primary/15 text-primary">
                 <BookOpen size={28}/>
             </div>
             <div className="min-w-0 flex-1">
-                <span className="text-[11px] tracking-widest text-muted-foreground">第 {chapter.number} 章</span>
+                <span className="type-eyebrow text-muted-foreground">第 {chapter.number} 章</span>
                 <input aria-label="章节标题" value={chapter.title} disabled={!!busy}
-                       className="block w-full bg-transparent font-serif text-2xl font-semibold outline-none placeholder:text-muted-foreground disabled:opacity-60"
+                       className="block w-full bg-transparent font-serif type-display outline-none placeholder:text-muted-foreground disabled:opacity-60"
                        onChange={e => p.onEdit({title: e.target.value})}/>
-                <p className="mt-1 truncate text-[13px] text-muted-foreground">
+                <p className="mt-1 truncate type-body text-muted-foreground">
                     {outline?.goal?.trim() || '尚未设定本章目标，可在「章节细纲」或「基础信息」中补充。'}
                 </p>
             </div>
@@ -80,7 +80,7 @@ export default function ChapterDesk(p: Props) {
              className="flex items-center gap-1.5 border-b border-line px-6">
             {TABS.map(([key, label]) => (
                 <button key={key} type="button" role="tab" aria-selected={tab === key}
-                        className={cn('relative h-10 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium transition-colors sm:px-4 sm:text-[13px]',
+                        className={cn('relative h-10 whitespace-nowrap rounded-lg px-2.5 type-caption font-medium transition-colors sm:px-4 sm:type-body',
                             tab === key
                                 ? 'bg-primary/15 text-foreground after:absolute after:inset-x-3.5 after:-bottom-px after:h-[3px] after:rounded-full after:bg-primary'
                                 : 'text-muted-foreground hover:bg-white/[0.04] hover:text-foreground')}
@@ -95,8 +95,8 @@ export default function ChapterDesk(p: Props) {
         <div className="min-h-0 flex-1 overflow-y-auto">
             {tab === 'basic' && (
                 <div className="mx-auto max-w-[46em] px-6 py-6">
-                    <h2 className="mb-5 flex items-center gap-2.5 text-base font-bold">
-                        <span aria-hidden className="h-5 w-1 rounded bg-gradient-to-b from-primary to-primary/40"/>
+                    <h2 className="mb-5 flex items-center gap-2.5 type-heading">
+                        <span aria-hidden className="h-5 w-1 rounded-xs bg-gradient-to-b from-primary to-primary/40"/>
                         基础信息
                     </h2>
                     <fieldset disabled={!!busy} className="grid gap-4 sm:grid-cols-2">
@@ -108,7 +108,7 @@ export default function ChapterDesk(p: Props) {
                         <div className="grid content-start gap-1.5">
                             <span className={fieldLabel}>章节状态</span>
                             <div className={fieldReadonly}>
-                                <span className="rounded-full bg-primary/15 px-2.5 py-1 text-xs text-primary">
+                                <span className="rounded-full bg-primary/15 px-2.5 py-1 type-caption text-primary">
                                     {STATUS_LABEL[chapter.status] || chapter.status}
                                 </span>
                             </div>
@@ -129,7 +129,7 @@ export default function ChapterDesk(p: Props) {
                             <label className="grid gap-1.5 sm:col-span-2">
                                 <span className={fieldLabel}>本章目标（与「章节细纲」同步）</span>
                                 <textarea rows={2} value={outline.goal}
-                                          className="min-h-20 w-full resize-y rounded-lg border border-input bg-panel-raised px-3 py-2.5 text-sm leading-relaxed outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20"
+                                          className="min-h-20 w-full resize-y rounded-lg border border-input bg-panel-raised px-3 py-2.5 type-body outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20"
                                           onChange={e => p.onEdit({
                                               outline: JSON.stringify({
                                                   ...outline,
@@ -138,12 +138,12 @@ export default function ChapterDesk(p: Props) {
                                           })}/>
                             </label>
                         ) : (
-                            <p className="text-xs leading-relaxed text-muted-foreground sm:col-span-2">
+                            <p className="type-caption text-muted-foreground sm:col-span-2">
                                 当前章纲是自由文本，本章目标请前往「章节细纲」编辑。
                             </p>
                         )}
                     </fieldset>
-                    <p className="mt-5 text-xs leading-relaxed text-muted-foreground">
+                    <p className="mt-5 type-caption text-muted-foreground">
                         基础信息用于帮助写作助手理解当前章节。修改后保存生效（Ctrl+S），状态由写作流程自动推进。
                     </p>
                 </div>
@@ -166,7 +166,7 @@ export default function ChapterDesk(p: Props) {
                             手写短章纲
                         </Button>}
                     <textarea aria-label="章纲编辑器" disabled={!!busy} value={chapter.outline}
-                              className="min-h-48 w-full resize-y rounded-lg border border-input bg-panel-raised px-3 py-2.5 font-serif text-[17px] leading-loose focus-visible:outline-2 focus-visible:outline-ring"
+                              className="min-h-48 w-full resize-y rounded-lg border border-input bg-panel-raised px-3 py-2.5 font-serif type-reading focus-visible:outline-2 focus-visible:outline-ring"
                               onChange={e => p.onEdit({outline: e.target.value})}
                               placeholder="写下本章的目标、关键行动和章末承接。"/>
                 </div>
@@ -174,11 +174,11 @@ export default function ChapterDesk(p: Props) {
             {tab === 'body' && (
                 <div className="mx-auto max-w-[55em] px-6 py-6">
                     <textarea aria-label="正文编辑器" disabled={!!busy} value={chapter.body}
-                              className="min-h-[60vh] w-full resize-none bg-transparent font-serif text-[17px] leading-[2] outline-none placeholder:text-muted-foreground"
+                              className="min-h-[60vh] w-full resize-none bg-transparent font-serif type-reading outline-none placeholder:text-muted-foreground"
                               onChange={e => p.onEdit({body: e.target.value})}
                               placeholder="从第一个行动写起，或根据章纲生成正文。"/>
                     {confirmed &&
-                        <p className="mt-4 rounded-lg border border-moss/30 bg-moss/10 px-3 py-2 text-xs text-moss">
+                        <p className="mt-4 rounded-lg border border-moss/30 bg-moss/10 px-3 py-2 type-caption text-moss">
                             本章已有已确认记忆。修改正文后可重新提取记忆，确认新提案会替换本章已确认的摘要、事件与状态变化。
                         </p>}
                 </div>
@@ -188,20 +188,20 @@ export default function ChapterDesk(p: Props) {
                     {p.proposals.length ? (
                         <div className="space-y-4">
                             {confirmed &&
-                                <p className="rounded-lg border border-amber/30 bg-amber/10 px-3 py-2 text-xs text-amber">
+                                <p className="rounded-lg border border-amber/30 bg-amber/10 px-3 py-2 type-caption text-amber">
                                     确认下面的新提案后，将替换本章原先确认的记忆。
                                 </p>}
                             {p.proposals}
                         </div>
                     ) : confirmed ? (
                         <div className="space-y-4">
-                            <h3 className="font-serif text-base">已确认记忆</h3>
-                            <p className="text-sm leading-relaxed text-foreground/85">{chapter.summary}</p>
-                            <p className="text-xs text-muted-foreground">正文有改动时，可点击下方「重新提取记忆」生成新提案并确认同步。</p>
+                            <h3 className="font-serif type-heading">已确认记忆</h3>
+                            <p className="type-body text-foreground/85">{chapter.summary}</p>
+                            <p className="type-caption text-muted-foreground">正文有改动时，可点击下方「重新提取记忆」生成新提案并确认同步。</p>
                             <Button onClick={p.onNext}>写下一章</Button>
                         </div>
                     ) : (
-                        <p className="text-sm text-muted-foreground">保存正文后，可提取短摘要、人物变化和伏笔。</p>
+                        <p className="type-body text-muted-foreground">保存正文后，可提取短摘要、人物变化和伏笔。</p>
                     )}
                 </div>
             )}
@@ -209,7 +209,7 @@ export default function ChapterDesk(p: Props) {
 
         {/* 底部：字数与上下文操作 */}
         <div className="flex items-center gap-2 border-t border-line bg-black/[0.16] px-6 py-3">
-            <div role="status" className="text-xs text-muted-foreground">
+            <div role="status" className="type-caption text-muted-foreground">
                 {busy === 'outline' ? '正在整理短章纲…' : busy === 'memory' ? '正在核对正文事实…' : busy === 'draft' ? '正在生成正文…' : dirty ?
                     <span className="text-amber">有未保存修改</span> : `约 ${wordCount} 字 · 预计 ${minutes} 分钟阅读`}
             </div>

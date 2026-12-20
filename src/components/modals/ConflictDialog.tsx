@@ -32,7 +32,7 @@ export default function ConflictDialog(p: Props) {
                 <DialogTitle className="flex items-center gap-2 font-serif">
                     <AlertTriangle size={17} className="text-amber"/>内容已被其他窗口修改
                 </DialogTitle>
-                <DialogDescription className="pt-1 leading-relaxed">
+                <DialogDescription className="pt-1">
                     {conflict?.scope}。你的修改与服务器上的最新版本冲突，直接保存不会成功。可以先复制当前内容，或放弃本地修改并载入最新版本。
                 </DialogDescription>
             </DialogHeader>
@@ -48,7 +48,7 @@ export default function ConflictDialog(p: Props) {
                         <RefreshCw size={15}/>载入最新版本
                     </Button>
                 </div>
-                <small className="text-xs text-muted-foreground">「载入最新版本」会丢弃本地未保存的修改。</small>
+                <small className="type-caption text-muted-foreground">「载入最新版本」会丢弃本地未保存的修改。</small>
             </DialogFooter>
         </DialogContent>
     </Dialog>

@@ -2,17 +2,17 @@ import {Plus, X} from 'lucide-react'
 import {Button} from '@/components/ui/button'
 import type {Outline} from '@/lib/types'
 
-const areaClass = 'w-full rounded-md border border-input bg-panel-raised px-3 py-2 text-sm leading-relaxed focus-visible:outline-2 focus-visible:outline-ring'
+const areaClass = 'w-full rounded-md border border-input bg-panel-raised px-3 py-2 type-body focus-visible:outline-2 focus-visible:outline-ring'
 
-const cardClass = 'rounded-xl border border-line bg-gradient-to-br from-panel-raised/80 to-panel px-4 py-3.5'
+const cardClass = 'rounded-lg border border-line bg-gradient-to-br from-panel-raised/80 to-panel px-4 py-3.5'
 
 /** 章纲结构化编辑：目标 / 2–4 个情节节点 / 章末承接（编号节点卡） */
 export default function OutlineFields({outline, onChange}: { outline: Outline; onChange: (outline: Outline) => void }) {
     const size = Array.from([outline.goal, ...outline.beats, outline.ending].join('').replace(/\s/g, '')).length
     return <div className="space-y-4">
         <label className={`block space-y-2 ${cardClass}`}>
-            <span className="flex items-center gap-2 text-xs font-semibold text-foreground/80">
-                <span className="grid size-6 place-items-center rounded-md bg-primary/20 font-serif text-xs text-primary">目</span>
+            <span className="flex items-center gap-2 type-caption font-semibold text-foreground/80">
+                <span className="grid size-6 place-items-center rounded-md bg-primary/20 font-serif type-caption text-primary">目</span>
                 本章目标
             </span>
             <textarea rows={2} value={outline.goal} className={areaClass}
@@ -20,8 +20,8 @@ export default function OutlineFields({outline, onChange}: { outline: Outline; o
         </label>
         {outline.beats.map((beat, i) => (
             <label key={i} className={`block space-y-2 ${cardClass}`}>
-                <span className="flex items-center gap-2 text-xs font-semibold text-foreground/80">
-                    <span className="grid size-6 place-items-center rounded-md bg-primary/20 font-serif text-xs text-primary">{i + 1}</span>
+                <span className="flex items-center gap-2 type-caption font-semibold text-foreground/80">
+                    <span className="grid size-6 place-items-center rounded-md bg-primary/20 font-serif type-caption text-primary">{i + 1}</span>
                     情节节点 {i + 1}
                 </span>
                 <textarea rows={2} value={beat} className={areaClass}
@@ -39,13 +39,13 @@ export default function OutlineFields({outline, onChange}: { outline: Outline; o
                 </Button>}
         </div>
         <label className={`block space-y-2 ${cardClass}`}>
-            <span className="flex items-center gap-2 text-xs font-semibold text-foreground/80">
-                <span className="grid size-6 place-items-center rounded-md bg-primary/20 font-serif text-xs text-primary">尾</span>
+            <span className="flex items-center gap-2 type-caption font-semibold text-foreground/80">
+                <span className="grid size-6 place-items-center rounded-md bg-primary/20 font-serif type-caption text-primary">尾</span>
                 章末承接
             </span>
             <textarea rows={2} value={outline.ending} className={areaClass}
                       onChange={e => onChange({...outline, ending: e.target.value})}/>
         </label>
-        <small className="block text-xs text-muted-foreground">{size} 字，建议 120–200 字</small>
+        <small className="block type-caption text-muted-foreground">{size} 字，建议 120–200 字</small>
     </div>
 }

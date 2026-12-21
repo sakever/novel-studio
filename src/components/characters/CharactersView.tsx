@@ -36,7 +36,7 @@ const CATEGORY_LABEL: Record<CategoryKey, string> = {
     item: '物品',
     location: '地点',
     faction: '势力',
-    skill: '技能 / 功法',
+    skill: '技能',
     other: '其他',
 }
 
@@ -44,7 +44,7 @@ const ENTITY_TYPE_LABEL: Record<string, string> = {
     item: '物品',
     location: '地点',
     faction: '势力',
-    skill: '技能 / 功法',
+    skill: '技能',
     other: '其他',
 }
 

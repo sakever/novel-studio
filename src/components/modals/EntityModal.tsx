@@ -51,7 +51,7 @@ export default function EntityModal(p: Props) {
                             <option value="item">物品</option>
                             <option value="location">地点</option>
                             <option value="faction">势力</option>
-                            <option value="skill">技能 / 功法</option>
+                            <option value="skill">技能</option>
                             <option value="other">其他</option>
                         </select>
                     </label>

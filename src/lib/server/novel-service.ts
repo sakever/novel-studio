@@ -387,7 +387,7 @@ const SYSTEM_FILL = '你是中文长篇网文作者，负责在作者已写好�
 const outlinePrompt = (context: string, chapter: SqlRow, instruction: string) => `请为第 ${chapter.number} 章设计短章纲。\n章节暂定标题：${chapter.title}\n作者补充意图：${instruction || '无'}\n\n【动态上下文】\n${context}\n\n只输出一个 JSON 对象：\n{"goal":"一句话说清本章目标","beats":["关键行动与结果","阻力与选择","转折或信息增量"],"ending":"一句话写明本章收束或留给下一章的钩子"}\n写 3–5 个有因果关系的情节节拍。每个字段或节拍尽量少于 60 字，不能超过 120 字，不要写成正文。`
 const draftPrompt = (context: string, chapter: SqlRow, instruction: string, targetWords: number) => `请创作第 ${chapter.number} 章正文。\n章节标题：${chapter.title}\n目标篇幅：约 ${targetWords} 个中文字符（允许为质量服务而合理浮动，不要注水）。\n额外要求：${instruction || '无'}\n\n【本章章纲】\n${chapter.outline}\n\n【已批准的小说上下文】\n${context}\n\n写作时先在内部检查人物动机、空间位置、人物所知和物品归属，然后直接输出正文。禁止擅自把待定设定写成既定事实。`
 const reviewPrompt = (context: string, chapter: SqlRow) => `请审查第 ${chapter.number} 章《${chapter.title}》。\n\n【已批准上下文】\n${context}\n\n【章纲】\n${chapter.outline}\n\n【正文】\n${chapter.body}\n\n请按“阻断级错误 / 高优先级问题 / 中优先级建议 / 文学表达建议”分层输出。每项尽量引用短句或描述具体段落位置，并说明为什么是问题、建议如何处理。尤其检查死人复活、物品凭空出现、人物越权知情、移动/时间不可能、力量体系矛盾。对于需要语义判断的情况标注“需作者确认”。`
-const memoryPrompt = (context: string, chapter: SqlRow) => `从下面正文中提取正式记忆提案。章节：第 ${chapter.number} 章《${chapter.title}》。\n\n【历史上下文，仅用于判断前后变化】\n${context}\n\n【本章正文】\n${chapter.body}\n\n规则：summary 用 150–300 字概括本章因果和关键信息；events 只抽取正文明确发生的事件，subject_name 尽量使用已有正式名称；character_changes 和 entity_changes 只记录正文中明确发生的变化；knowledge_changes 必须写清楚“哪个人物知道了什么、从哪里得知”，不要把读者知道的信息误写成所有角色都知道；foreshadowings 记录确实新埋设、强化或回收的伏笔。对不确定内容写入 uncertainties。绝不能把章纲中计划但正文没有发生的事写入提案。\n\n输出必须是一个 JSON 对象，所有键名与字段名必须与下面契约完全一致：\n{"summary":"150–300 字本章摘要","story_time":"本章故事内时间","locations":["地点名"],"events":[{"event_type":"story_event","subject_name":"涉及的人物或实体名","description":"正文明确发生的事件","story_time":"","evidence":"正文依据"}],"character_changes":[{"name":"人物名","change_type":"变化类型","before":"变化前的值","after":"变化后的值","evidence":"正文依据"}],"entity_changes":[{"entity_type":"item/location/faction/skill","name":"实体名","change_type":"变化类型","before":"","after":"","evidence":""}],"foreshadowings":[{"label":"伏笔短标签","description":"伏笔内容与回收预期","change":"introduced/strengthened/paid_off","evidence":""}],"knowledge_changes":[{"character_name":"得知信息的人物","fact":"得知的具体事实","source":"信息来源","certainty":"confirmed"}],"emotional_beats":["情绪节拍描述"],"uncertainties":["不确定事项"]}\n数组可以为空，但以上键必须齐全，所有取值均为字符串，不要输出 null。只输出 JSON。`
+const memoryPrompt = (context: string, chapter: SqlRow) => `从下面正文中提取正式记忆提案。章节：第 ${chapter.number} 章《${chapter.title}》。\n\n【历史上下文，仅用于判断前后变化】\n${context}\n\n【本章正文】\n${chapter.body}\n\n规则：summary 用 150–300 字概括本章因果和关键信息；events 只抽取正文明确发生的事件，subject_name 尽量使用已有正式名称；character_changes 和 entity_changes 只记录正文中明确发生的变化：change_type 必须是具体的状态字段名（如 所在位置、持有者、身体状况、境界、状态），不要使用 introduced、登场 等事件名，也不要把档案描述写进 after；人物或实体在本章首次登场、或上下文显示档案尚待补充时，用 profile 写 1–2 句稳定的档案描述（身份、外观、用途等），其余情况 profile 留空；knowledge_changes 必须写清楚“哪个人物知道了什么、从哪里得知”，不要把读者知道的信息误写成所有角色都知道；foreshadowings 记录确实新埋设、强化或回收的伏笔。对不确定内容写入 uncertainties。绝不能把章纲中计划但正文没有发生的事写入提案。\n\n输出必须是一个 JSON 对象，所有键名与字段名必须与下面契约完全一致：\n{"summary":"150–300 字本章摘要","story_time":"本章故事内时间","locations":["地点名"],"events":[{"event_type":"story_event","subject_name":"涉及的人物或实体名","description":"正文明确发生的事件","story_time":"","evidence":"正文依据"}],"character_changes":[{"name":"人物名","change_type":"状态字段名，如 所在位置/身体状况/状态","before":"变化前的值","after":"变化后的值","profile":"仅当人物首次登场或档案待补充时填写的档案描述，否则留空","evidence":"正文依据"}],"entity_changes":[{"entity_type":"item/location/faction/skill","name":"实体名","change_type":"状态字段名，如 持有者/位置/状态","before":"","after":"","profile":"仅当实体首次登场或档案待补充时填写的档案描述（用途、外观等），否则留空","evidence":""}],"foreshadowings":[{"label":"伏笔短标签","description":"伏笔内容与回收预期","change":"introduced/strengthened/paid_off","evidence":""}],"knowledge_changes":[{"character_name":"得知信息的人物","fact":"得知的具体事实","source":"信息来源","certainty":"confirmed"}],"emotional_beats":["情绪节拍描述"],"uncertainties":["不确定事项"]}\n数组可以为空，但以上键必须齐全，所有取值均为字符串，不要输出 null。只输出 JSON。`
 
 const fillPrompt = (context: string, body: string, instruction: string) => `下面是作者已经写好的章节正文，其中用一对花括号 { } 括起来的是需要你补写的片段，花括号内是该片段的写作要求。\n\n【片段写作要求】\n${instruction}\n\n【已批准的小说上下文】\n${context || '（暂无，请仅依据正文前后文补写）'}\n\n【作者已写好的正文（含 {} 占位）】\n${body}\n\n请补写花括号标注的那一段，并只输出补写出来的正文文字。`
 
@@ -725,6 +725,96 @@ function serializedStateValue(value: unknown) {
 const AUTO_CREATED_CHARACTER_PROFILES = ['由已批准的死亡事件创建，请补充人物档案。', '由已批准章节记忆提案创建，请补充人物档案。']
 const AUTO_CREATED_ENTITY_PROFILE = '由已批准章节记忆提案创建，请补充档案。'
 
+// 旧版模型常把“首次登场”的档案描述写进 change_type=\"introduced\"，这类变化只应补充 profile，不能当作状态项。
+const PROFILE_CHANGE_TYPES = new Set([
+    'introduced', 'introduction', 'intro', 'new', 'appearance', 'appeared', 'first_appearance', 'debut',
+    '登场', '首次登场', '初次登场', '新登场', '出场', '首次出场', '初次出场', '首次出现', '初次出现', '新出现',
+    '首次提及', '初次提及', 'profile', 'description', '档案', '档案描述', '简介', '描述', '外观', '外貌'
+])
+
+function isProfileChangeType(value: unknown) {
+    const normalized = String(value || '').trim().toLowerCase()
+    if (!normalized) return false
+    if (PROFILE_CHANGE_TYPES.has(normalized)) return true
+    return /^(intro|first.?appear|debut)/.test(normalized) || /^(首次|初次|新)(登场|出场|出现|提及)/.test(normalized)
+}
+
+function missingProfile(profile: unknown, placeholders: string[]) {
+    const value = String(profile || '').trim()
+    return !value || placeholders.includes(value)
+}
+
+function normalizeChangeEntry(change: any) {
+    if (!change || typeof change !== 'object') return change
+    const normalized = {...change}
+    normalized.change_type = String(normalized.change_type ?? normalized.field ?? '').trim()
+    normalized.before = String(normalized.before ?? '')
+    normalized.after = String(normalized.after ?? '')
+    normalized.evidence = String(normalized.evidence ?? '')
+    normalized.profile = String(normalized.profile ?? '').trim()
+    if (isProfileChangeType(normalized.change_type)) {
+        if (!normalized.profile && normalized.after.trim()) normalized.profile = normalized.after.trim()
+        normalized.before = ''
+        normalized.after = ''
+    }
+    return normalized
+}
+
+function normalizeMemoryPayload<T extends Record<string, any>>(payload: T): T {
+    const normalized: Record<string, any> = {...payload}
+    for (const key of ['character_changes', 'entity_changes']) {
+        if (Array.isArray(normalized[key])) normalized[key] = normalized[key].map(normalizeChangeEntry)
+    }
+    return normalized as T
+}
+
+function profileFromPayload(payload: any, kind: 'character' | 'entity', name: string) {
+    const changes = kind === 'character' ? payload?.character_changes : payload?.entity_changes
+    let profile = ''
+    for (const change of changes || []) {
+        if (!change || typeof change !== 'object') continue
+        if (String(change.name || '').trim() !== name) continue
+        const entry = normalizeChangeEntry(change)
+        if (entry.profile) profile = entry.profile
+    }
+    return profile
+}
+
+/** 修复旧提案把“档案描述”写进 current_state（如 introduced）的记录：迁回 profile 并移除无效状态项。 */
+function migrateLegacyProfileChanges() {
+    const timestamp = now()
+    const targets = [
+        {table: 'characters', historyTable: 'character_state_history', foreignKey: 'character_id', placeholders: AUTO_CREATED_CHARACTER_PROFILES},
+        {table: 'entities', historyTable: 'entity_state_history', foreignKey: 'entity_id', placeholders: [AUTO_CREATED_ENTITY_PROFILE]}
+    ] as const
+    transaction(() => {
+        for (const target of targets) {
+            for (const row of all(`SELECT * FROM ${target.table}`)) {
+                const profile = String(row.profile || '').trim()
+                if (!missingProfile(profile, [...target.placeholders])) continue
+                const state = fromJson<Record<string, any>>(row.current_state_json, {})
+                if (!state || typeof state !== 'object') continue
+                const profileKeys = Object.keys(state).filter(key => isProfileChangeType(key))
+                if (!profileKeys.length) continue
+                const nextState = {...state}
+                let nextProfile = ''
+                for (const key of profileKeys) {
+                    const value = String(nextState[key] ?? '').trim()
+                    if (!nextProfile && value) nextProfile = value
+                    delete nextState[key]
+                }
+                if (!nextProfile) continue
+                run(`UPDATE ${target.table} SET profile=?,current_state_json=?,updated_at=? WHERE id=?`,
+                    nextProfile, json(nextState), timestamp, row.id)
+                const placeholders = profileKeys.map(() => '?').join(',')
+                run(`DELETE FROM ${target.historyTable} WHERE ${target.foreignKey}=? AND field IN (${placeholders})`, row.id, ...profileKeys)
+            }
+        }
+    })
+}
+
+migrateLegacyProfileChanges()
+
 function statusFromValue(value: string, fallback: string) {
     const normalized = String(value || '').toLowerCase()
     if (['dead', 'deceased', '死亡', '已死亡'].includes(normalized) || normalized.includes('死亡')) return 'dead'
@@ -748,6 +838,7 @@ function captureApplySnapshot(projectId: string, payload: any) {
         const row = one('SELECT * FROM characters WHERE project_id=? AND name=?', projectId, name)
         if (row) characters[row.id] = {
             existed: true,
+            profile: row.profile,
             status: row.status,
             current_state_json: row.current_state_json,
             updated_chapter: row.updated_chapter
@@ -757,6 +848,7 @@ function captureApplySnapshot(projectId: string, payload: any) {
         const row = one('SELECT * FROM entities WHERE project_id=? AND name=?', projectId, name)
         if (row) entities[row.id] = {
             existed: true,
+            profile: row.profile,
             current_state_json: row.current_state_json,
             updated_chapter: row.updated_chapter
         }
@@ -816,7 +908,9 @@ function rollbackApprovedMemory(projectId: string, chapter: SqlRow, proposal: Sq
             if (!current) continue
             if (!snap.existed) {
                 const otherHistory = one('SELECT COUNT(*) AS n FROM character_state_history WHERE character_id=? AND (chapter_id IS NULL OR chapter_id<>?)', id, chapter.id)?.n || 0
-                if (current.updated_chapter === chapter.number && otherHistory === 0 && AUTO_CREATED_CHARACTER_PROFILES.includes(current.profile)) {
+                const expectedProfile = profileFromPayload(oldPayload, 'character', current.name)
+                const autoProfile = AUTO_CREATED_CHARACTER_PROFILES.includes(current.profile) || (!!expectedProfile && current.profile === expectedProfile)
+                if (current.updated_chapter === chapter.number && otherHistory === 0 && autoProfile) {
                     run('DELETE FROM characters WHERE id=?', id)
                 }
             } else if (current.updated_chapter === chapter.number) {
@@ -829,7 +923,14 @@ function rollbackApprovedMemory(projectId: string, chapter: SqlRow, proposal: Sq
                     else delete state[field]
                     if (field === 'life_status' || field === 'status') status = snap.status
                 }
-                run('UPDATE characters SET status=?,current_state_json=?,updated_chapter=?,updated_at=? WHERE id=?', status, json(state), snap.updated_chapter, timestamp, id)
+                const expectedProfile = profileFromPayload(oldPayload, 'character', current.name)
+                const profile = Object.prototype.hasOwnProperty.call(snap, 'profile') && expectedProfile && current.profile === expectedProfile ? snap.profile : current.profile
+                run('UPDATE characters SET profile=?,status=?,current_state_json=?,updated_chapter=?,updated_at=? WHERE id=?', profile, status, json(state), snap.updated_chapter, timestamp, id)
+            } else if (Object.prototype.hasOwnProperty.call(snap, 'profile')) {
+                const expectedProfile = profileFromPayload(oldPayload, 'character', current.name)
+                if (expectedProfile && current.profile === expectedProfile) {
+                    run('UPDATE characters SET profile=?,updated_at=? WHERE id=?', snap.profile, timestamp, id)
+                }
             }
         }
         const entityFields = new Map<string, Set<string>>()
@@ -842,7 +943,9 @@ function rollbackApprovedMemory(projectId: string, chapter: SqlRow, proposal: Sq
             if (!current) continue
             if (!snap.existed) {
                 const otherHistory = one('SELECT COUNT(*) AS n FROM entity_state_history WHERE entity_id=? AND (chapter_id IS NULL OR chapter_id<>?)', id, chapter.id)?.n || 0
-                if (current.updated_chapter === chapter.number && otherHistory === 0 && current.profile === AUTO_CREATED_ENTITY_PROFILE) {
+                const expectedProfile = profileFromPayload(oldPayload, 'entity', current.name)
+                const autoProfile = current.profile === AUTO_CREATED_ENTITY_PROFILE || (!!expectedProfile && current.profile === expectedProfile)
+                if (current.updated_chapter === chapter.number && otherHistory === 0 && autoProfile) {
                     run('DELETE FROM entities WHERE id=?', id)
                 }
             } else if (current.updated_chapter === chapter.number) {
@@ -853,7 +956,14 @@ function rollbackApprovedMemory(projectId: string, chapter: SqlRow, proposal: Sq
                     if (Object.prototype.hasOwnProperty.call(snapState, field)) state[field] = snapState[field]
                     else delete state[field]
                 }
-                run('UPDATE entities SET current_state_json=?,updated_chapter=?,updated_at=? WHERE id=?', json(state), snap.updated_chapter, timestamp, id)
+                const expectedProfile = profileFromPayload(oldPayload, 'entity', current.name)
+                const profile = Object.prototype.hasOwnProperty.call(snap, 'profile') && expectedProfile && current.profile === expectedProfile ? snap.profile : current.profile
+                run('UPDATE entities SET profile=?,current_state_json=?,updated_chapter=?,updated_at=? WHERE id=?', profile, json(state), snap.updated_chapter, timestamp, id)
+            } else if (Object.prototype.hasOwnProperty.call(snap, 'profile')) {
+                const expectedProfile = profileFromPayload(oldPayload, 'entity', current.name)
+                if (expectedProfile && current.profile === expectedProfile) {
+                    run('UPDATE entities SET profile=?,updated_at=? WHERE id=?', snap.profile, timestamp, id)
+                }
             }
         }
         for (const [label, snap] of Object.entries<any>(snapshot.foreshadowings || {})) {
@@ -878,7 +988,9 @@ function rollbackApprovedMemory(projectId: string, chapter: SqlRow, proposal: Sq
             if (!current) continue
             const rows = charHistory.filter(row => row.character_id === id)
             const otherHistory = one('SELECT COUNT(*) AS n FROM character_state_history WHERE character_id=? AND (chapter_id IS NULL OR chapter_id<>?)', id, chapter.id)?.n || 0
-            if (otherHistory === 0 && AUTO_CREATED_CHARACTER_PROFILES.includes(current.profile) && (current.updated_chapter == null || current.updated_chapter <= chapter.number)) {
+            const expectedProfile = profileFromPayload(oldPayload, 'character', current.name)
+            const autoProfile = AUTO_CREATED_CHARACTER_PROFILES.includes(current.profile) || (!!expectedProfile && current.profile === expectedProfile)
+            if (otherHistory === 0 && autoProfile && (current.updated_chapter == null || current.updated_chapter <= chapter.number)) {
                 run('DELETE FROM characters WHERE id=?', id)
                 continue
             }
@@ -900,7 +1012,9 @@ function rollbackApprovedMemory(projectId: string, chapter: SqlRow, proposal: Sq
             if (!current) continue
             const rows = entityHistory.filter(row => row.entity_id === id)
             const otherHistory = one('SELECT COUNT(*) AS n FROM entity_state_history WHERE entity_id=? AND (chapter_id IS NULL OR chapter_id<>?)', id, chapter.id)?.n || 0
-            if (otherHistory === 0 && current.profile === AUTO_CREATED_ENTITY_PROFILE && (current.updated_chapter == null || current.updated_chapter <= chapter.number)) {
+            const expectedProfile = profileFromPayload(oldPayload, 'entity', current.name)
+            const autoProfile = current.profile === AUTO_CREATED_ENTITY_PROFILE || (!!expectedProfile && current.profile === expectedProfile)
+            if (otherHistory === 0 && autoProfile && (current.updated_chapter == null || current.updated_chapter <= chapter.number)) {
                 run('DELETE FROM entities WHERE id=?', id)
                 continue
             }
@@ -1228,6 +1342,7 @@ export async function dispatchApi(method: string, segments: string[], body: any 
                         if (payload[key] == null) payload[key] = key === 'summary' ? '' : []
                     }
                 }
+                payload = normalizeMemoryPayload(payload)
                 const proposalId = makeId('mem'), timestamp = now()
                 transaction(() => {
                     const current = chapterById(projectId, chapterId)
@@ -1269,7 +1384,7 @@ export async function dispatchApi(method: string, segments: string[], body: any 
                         rollbackApprovedMemory(projectId, chapter, previousApproved)
                         run("UPDATE memory_proposals SET status='superseded' WHERE id=?", previousApproved.id)
                     }
-                    const payload = fromJson<any>(proposal.payload_json, {})
+                    const payload = normalizeMemoryPayload(fromJson<any>(proposal.payload_json, {}))
                     const timestamp = now()
                     const snapshot = captureApplySnapshot(projectId, payload)
                     run('UPDATE chapters SET summary=?,status=?,updated_at=? WHERE id=?', payload.summary || '', 'published', timestamp, chapter.id)
@@ -1303,43 +1418,69 @@ export async function dispatchApi(method: string, segments: string[], body: any 
                     for (const change of payload.character_changes || []) {
                         const name = String(change.name || '').trim()
                         if (!name) continue
-                        const field = change.change_type || 'state'
+                        const changeType = String(change.change_type || '').trim()
+                        const profileOnly = isProfileChangeType(changeType)
+                        const field = changeType || 'state'
                         const beforeValue = String(change.before ?? ''), afterValue = String(change.after ?? '')
+                        const profileValue = String(change.profile ?? '').trim()
                         const existing = one('SELECT * FROM characters WHERE project_id=? AND name=?', projectId, name)
                         const characterId = existing ? existing.id : makeId('char')
                         if (existing && canUpdateCurrentState(existing.updated_chapter, chapter.number)) {
                             const state = fromJson<Record<string, any>>(existing.current_state_json, {})
-                            if (afterValue) state[field] = afterValue
+                            const stateChanged = !profileOnly && !!afterValue
+                            if (stateChanged) state[field] = afterValue
                             let status = existing.status
-                            if (['life_status', 'status'].includes(field)) {
+                            if (stateChanged && ['life_status', 'status'].includes(field)) {
                                 const normalized = afterValue.toLowerCase()
                                 if (['dead', 'deceased', '死亡', '已死亡'].includes(normalized) || normalized.includes('死亡')) status = 'dead'
                                 else if (['alive', '存活', '活着'].includes(normalized)) status = 'alive'
                             }
-                            run('UPDATE characters SET current_state_json=?,status=?,updated_chapter=?,updated_at=? WHERE id=?', json(state), status, chapter.number, timestamp, characterId)
+                            const fillProfile = !!profileValue && missingProfile(existing.profile, AUTO_CREATED_CHARACTER_PROFILES)
+                            if (stateChanged || fillProfile) {
+                                run('UPDATE characters SET profile=?,current_state_json=?,status=?,updated_chapter=?,updated_at=? WHERE id=?',
+                                    fillProfile ? profileValue : existing.profile, json(state), status,
+                                    stateChanged ? chapter.number : existing.updated_chapter, timestamp, characterId)
+                            }
                         } else if (!existing) {
                             const normalized = afterValue.toLowerCase()
-                            const status = ['life_status', 'status'].includes(field) && (['dead', 'deceased', '死亡', '已死亡'].includes(normalized) || normalized.includes('死亡')) ? 'dead' : 'alive'
-                            run('INSERT INTO characters(id,project_id,name,role,profile,current_state_json,status,updated_chapter,updated_at) VALUES(?,?,?,?,?,?,?,?,?)', characterId, projectId, name, '待补充', '由已批准章节记忆提案创建，请补充人物档案。', json(afterValue ? {[field]: afterValue} : {}), status, chapter.number, timestamp)
+                            const status = !profileOnly && ['life_status', 'status'].includes(field) && (['dead', 'deceased', '死亡', '已死亡'].includes(normalized) || normalized.includes('死亡')) ? 'dead' : 'alive'
+                            const state = !profileOnly && afterValue ? {[field]: afterValue} : {}
+                            run('INSERT INTO characters(id,project_id,name,role,profile,current_state_json,status,updated_chapter,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
+                                characterId, projectId, name, '待补充', profileValue || '由已批准章节记忆提案创建，请补充人物档案。', json(state), status, chapter.number, timestamp)
                         }
-                        const historyBefore = existing && ['life_status', 'status'].includes(field) ? existing.status : beforeValue
-                        run('INSERT INTO character_state_history(id,character_id,chapter_id,chapter_number,field,before_value,after_value,evidence,created_at) VALUES(?,?,?,?,?,?,?,?,?)', makeId('cstate'), characterId, chapter.id, chapter.number, field, historyBefore, afterValue, change.evidence || '', timestamp)
+                        if (!profileOnly) {
+                            const historyBefore = existing && ['life_status', 'status'].includes(field) ? existing.status : beforeValue
+                            run('INSERT INTO character_state_history(id,character_id,chapter_id,chapter_number,field,before_value,after_value,evidence,created_at) VALUES(?,?,?,?,?,?,?,?,?)', makeId('cstate'), characterId, chapter.id, chapter.number, field, historyBefore, afterValue, change.evidence || '', timestamp)
+                        }
                     }
                     for (const change of payload.entity_changes || []) {
                         const name = String(change.name || '').trim()
                         if (!name) continue
-                        const field = change.change_type || 'state'
+                        const changeType = String(change.change_type || '').trim()
+                        const profileOnly = isProfileChangeType(changeType)
+                        const field = changeType || 'state'
                         const beforeValue = String(change.before ?? ''), afterValue = String(change.after ?? '')
+                        const profileValue = String(change.profile ?? '').trim()
                         const existing = one('SELECT * FROM entities WHERE project_id=? AND name=?', projectId, name)
                         const entityId = existing ? existing.id : makeId('ent')
                         if (existing && canUpdateCurrentState(existing.updated_chapter, chapter.number)) {
                             const state = fromJson<Record<string, any>>(existing.current_state_json, {})
-                            if (afterValue) state[field] = afterValue
-                            run('UPDATE entities SET current_state_json=?,updated_chapter=?,updated_at=? WHERE id=?', json(state), chapter.number, timestamp, entityId)
+                            const stateChanged = !profileOnly && !!afterValue
+                            if (stateChanged) state[field] = afterValue
+                            const fillProfile = !!profileValue && missingProfile(existing.profile, [AUTO_CREATED_ENTITY_PROFILE])
+                            if (stateChanged || fillProfile) {
+                                run('UPDATE entities SET profile=?,current_state_json=?,updated_chapter=?,updated_at=? WHERE id=?',
+                                    fillProfile ? profileValue : existing.profile, json(state),
+                                    stateChanged ? chapter.number : existing.updated_chapter, timestamp, entityId)
+                            }
                         } else if (!existing) {
-                            run('INSERT INTO entities(id,project_id,entity_type,name,profile,current_state_json,status,updated_chapter,updated_at) VALUES(?,?,?,?,?,?,?,?,?)', entityId, projectId, change.entity_type || 'item', name, '由已批准章节记忆提案创建，请补充档案。', json(afterValue ? {[field]: afterValue} : {}), 'active', chapter.number, timestamp)
+                            const state = !profileOnly && afterValue ? {[field]: afterValue} : {}
+                            run('INSERT INTO entities(id,project_id,entity_type,name,profile,current_state_json,status,updated_chapter,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
+                                entityId, projectId, change.entity_type || 'item', name, profileValue || AUTO_CREATED_ENTITY_PROFILE, json(state), 'active', chapter.number, timestamp)
                         }
-                        run('INSERT INTO entity_state_history(id,entity_id,chapter_id,chapter_number,field,before_value,after_value,evidence,created_at) VALUES(?,?,?,?,?,?,?,?,?)', makeId('estate'), entityId, chapter.id, chapter.number, field, beforeValue, afterValue, change.evidence || '', timestamp)
+                        if (!profileOnly) {
+                            run('INSERT INTO entity_state_history(id,entity_id,chapter_id,chapter_number,field,before_value,after_value,evidence,created_at) VALUES(?,?,?,?,?,?,?,?,?)', makeId('estate'), entityId, chapter.id, chapter.number, field, beforeValue, afterValue, change.evidence || '', timestamp)
+                        }
                     }
                     for (const knowledge of payload.knowledge_changes || []) {
                         if (!knowledge || typeof knowledge === 'string') continue

@@ -23,7 +23,14 @@ type Props = {
 export default function ProposalCard(p: Props) {
     const {payload, is_demo} = p.proposal
     const {events, character_changes, entity_changes, knowledge_changes, foreshadowings, uncertainties} = payload
-    const stateChange = (e: any) => `${e.name} · ${e.field || '状态'}：${e.before || '未记录'} → ${e.after || '未说明'}`
+    const stateChange = (e: any) => {
+        const parts: string[] = []
+        if (e.profile) parts.push(`档案：${e.profile}`)
+        if (e.after || e.before || !e.profile) {
+            parts.push(`${e.change_type || e.field || '状态'}：${e.before || '未记录'} → ${e.after || '未说明'}`)
+        }
+        return `${e.name} · ${parts.join('；')}`
+    }
     const sections: [string, string[] | undefined][] = [
         ['事件', events?.map((e: any) => e.description)],
         ['人物变化', character_changes?.map(stateChange)],

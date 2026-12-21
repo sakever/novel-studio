@@ -3,6 +3,7 @@ import {existsSync, readFileSync, mkdirSync, writeFileSync, readdirSync, unlinkS
 import path from 'node:path'
 import {DATA_DIR, PROJECTS_DIR, all, one, run, transaction, type SqlRow} from './db'
 import {analyzeQuery, searchProject} from './search'
+import type {GeneratedCharacter, SearchResult} from '../types'
 
 const ROOT = process.cwd()
 const now = () => new Date().toISOString()
@@ -269,6 +270,19 @@ function stateBefore(row: SqlRow, kind: 'character' | 'entity', chapterNumber: n
     return ['未确认', state]
 }
 
+function formatSearchHits(hits: SearchResult[]) {
+    return hits.map(row => {
+        const chapterLabel = row.chapter_number != null ? `第 ${row.chapter_number} 章` : '未注明章节'
+        if (row.kind === 'chapter') return `- [章节] 第 ${row.chapter_number ?? '?'} 章《${row.title}》：${row.snippet}`
+        if (row.kind === 'event') return `- [事件] ${chapterLabel} · ${row.title}：${row.snippet}`
+        if (row.kind === 'knowledge') return `- [人物认知] ${chapterLabel} · ${row.title}：${row.snippet}`
+        if (row.kind === 'foreshadowing') return `- [伏笔] ${row.title}（第 ${row.chapter_number ?? '?'} 章引入）：${row.snippet}`
+        if (row.kind === 'character') return `- [人物] ${row.title}：${row.snippet}`
+        if (row.kind === 'entity') return `- [实体] ${row.title}：${row.snippet}`
+        return `- [${row.kind}] ${row.title}：${row.snippet}`
+    }).join('\n')
+}
+
 function chapterIntentQuery(chapter: SqlRow) {
     let outline = String(chapter.outline || '')
     try {
@@ -357,14 +371,7 @@ function buildContext(projectId: string, currentChapterId: string | null, query 
         section('近期已确认事件', events.reverse().map(row => `- 第 ${row.chapter_number} 章 [${row.event_type}] ${row.subject_id}：${row.description}（故事时间：${row.story_time || '未注明'}）`).join('\n')),
         section('人物知识边界（谁知道什么）', knowledge.reverse().map(row => `- ${row.character_name} 在第 ${row.chapter_number} 章得知：${row.fact}；来源：${row.source || '未注明'}；确定性：${row.certainty}`).join('\n')),
     ]
-    if (retrieved.length) out.push(section('关键词检索到的历史证据（自动关键词匹配，仅供参考，请核对章节与来源）', retrieved.map(row => {
-        const chapterLabel = row.chapter_number != null ? `第 ${row.chapter_number} 章` : '未注明章节'
-        if (row.kind === 'chapter') return `- [章节] 第 ${row.chapter_number ?? '?'} 章《${row.title}》：${row.snippet}`
-        if (row.kind === 'event') return `- [事件] ${chapterLabel} · ${row.title}：${row.snippet}`
-        if (row.kind === 'knowledge') return `- [人物认知] ${chapterLabel} · ${row.title}：${row.snippet}`
-        if (row.kind === 'foreshadowing') return `- [伏笔] ${row.title}（第 ${row.chapter_number ?? '?'} 章引入）：${row.snippet}`
-        return `- [${row.kind}] ${row.title}：${row.snippet}`
-    }).join('\n')))
+    if (retrieved.length) out.push(section('关键词检索到的历史证据（自动关键词匹配，仅供参考，请核对章节与来源）', formatSearchHits(retrieved)))
     if (current && opts.outline !== false) out.push(section('当前章节已有章纲', current.outline))
     return out.join('\n')
 }
@@ -374,7 +381,7 @@ const SYSTEM_AUTHOR = `你是一位专业的中文长篇网络小说作者，与
 const SYSTEM_PLANNER = '你是中文长篇网文的剧情主编。围绕全书主线、人物动机和已有伏笔设计简短、可执行的章纲。每个节拍要有明确的因果。不要擅自推翻已批准事实。只输出符合要求的 JSON 对象。'
 const SYSTEM_EDITOR = '你是严格但尊重作者意图的中文网文责任编辑。请检查正文：剧情逻辑、人物动机、视角稳定、时间和空间衔接、设定冲突、情绪曲线、节奏、重复表达、对白区分度、章节钩子。区分确定错误、潜在风险和纯审美建议。不要把个人偏好说成客观错误。输出问题清单、优先级、定位依据和可执行修改建议；不要直接改写整章。'
 const SYSTEM_MEMORY = '你是小说记忆管理员。你只负责从已完成章节中提取可追溯事实，不负责创造新剧情。摘要要压缩但保留因果、人物选择、重要信息和伏笔。事件必须是正文明确发生的事情；推测、计划、梦境、假设不能当作现实事实。状态变化只记录有明确依据的 before/after；无法确定时写入 notes，不要猜。角色死亡等重大事实必须给出正文证据描述。输出符合提供的 JSON Schema。'
-const SYSTEM_CHARACTER = '你是中文长篇小说的配角设计师。请根据世界观、故事简介和作者要求，设计一个能推动主线剧情的配角。必须遵守：新配角不得与已有人物重名，也不得职能高度重复；档案必须与世界观力量体系、社会结构一致；current_state 使用中文键名；只输出 JSON。'
+const SYSTEM_CHARACTER = '你是中文长篇小说的人物设计师。请根据故事基础、世界观、大纲、现有剧情和作者要求，设计一位或多位能推动故事的人物。必须遵守：人物数量服从作者输入（明确指定人数时照做，未指定时按描述判断，群体或关系网可以生成多位）；新人物不得与已有人物重名，也不得彼此重名或职能高度重复；档案必须与世界观力量体系、社会结构、时间线一致，不得改写已批准设定；current_state 使用中文键名与字符串值；只输出符合要求的 JSON 对象。'
 const SYSTEM_ARCHITECT = '你是中文长篇小说策划编辑，负责把作者的想法扩展成可执行的创作设定。必须遵守：\n1. 严格围绕作者的想法与补充要求，不擅自改变作者明确指定的人物、题材、平台或禁忌；作者没指定的内容可以合理补全。\n2. 四项设定彼此一致：世界规则支撑故事冲突，大纲只使用规则允许的能力，文风适合该题材与发布平台。\n3. 只设计设定和大纲，不写正文；不模仿在世作者；不要把套路化桥段当作卖点罗列。\n4. 不确定的内容写成可调整的方向，不要把猜测包装成既定事实。\n5. 只输出符合契约的 JSON 对象，所有字段值都是字符串。'
 const SYSTEM_FILL = '你是中文长篇网文作者，负责在作者已写好的正文中补写作者用花括号标注出的片段。你必须：\n1. 严格按花括号内写明的写作要求补写，不要擅自改动作者已写好的前后文。\n2. 补写内容要与上下文的人物、动机、空间位置、情绪自然衔接，延续既有文风与视角。\n3. 只输出补写出的正文片段本身，不要输出花括号，不要重复作者已写好的前后文，不要加任何说明、标题或自我评价。\n4. 篇幅以能自然完成该片段、推动当下场景为准，不注水。'
 const outlinePrompt = (context: string, chapter: SqlRow, instruction: string) => `请为第 ${chapter.number} 章设计短章纲。\n章节暂定标题：${chapter.title}\n作者补充意图：${instruction || '无'}\n\n【动态上下文】\n${context}\n\n只输出一个 JSON 对象：\n{"goal":"一句话说清本章目标","beats":["关键行动与结果","阻力与选择","转折或信息增量"],"ending":"一句话写明本章收束或留给下一章的钩子"}\n写 3–5 个有因果关系的情节节拍。每个字段或节拍尽量少于 60 字，不能超过 120 字，不要写成正文。`
@@ -439,6 +446,160 @@ function currentSettingsContext(project: SqlRow, raw: any): SettingsContext {
         story_outline: pick('story_outline', 4000),
         style_guide: pick('style_guide', 2000),
     }
+}
+
+function characterGenerationContext(project: SqlRow, query: string, hits: SearchResult[]) {
+    const characters = all(`SELECT name, role, profile, current_state_json, status
+                            FROM characters WHERE project_id=? ORDER BY updated_at DESC LIMIT 40`, project.id)
+    const entities = all(`SELECT entity_type, name, profile, current_state_json, status
+                          FROM entities WHERE project_id=? ORDER BY updated_at DESC LIMIT 30`, project.id)
+    const summaries = all(`SELECT number, title, summary FROM chapters
+                           WHERE project_id=? AND summary<>'' ORDER BY number DESC LIMIT 10`, project.id).reverse()
+    const events = all(`SELECT chapter_number, event_type, description, story_time FROM events
+                        WHERE project_id=? AND canon_status='confirmed' ORDER BY chapter_number DESC LIMIT 20`, project.id).reverse()
+    const section = (title: string, content: string) => `\n## ${title}\n${content.trim() || '（暂无）'}\n`
+    const out = [
+        `# 小说项目：${project.title}`,
+        `题材：${project.genre || '未定'} | 平台：${project.platform || '未定'}`,
+        section('故事基础（故事简介）', String(project.premise || '')),
+        section('世界观圣经', String(project.world_bible || '').slice(0, 12000)),
+        section('全书 / 当前卷大纲', String(project.story_outline || '').slice(0, 6000)),
+        section('已有人物档案', characters.map(row => {
+            const state = fromJson<Record<string, unknown>>(row.current_state_json, {})
+            return `- ${row.name}（${row.role || '未分类'}，状态=${row.status}）：${String(row.profile || '').slice(0, 400)}；当前状态=${JSON.stringify(state)}`
+        }).join('\n')),
+        section('重要实体（物品 / 地点 / 势力等）', entities.map(row => {
+            const state = fromJson<Record<string, unknown>>(row.current_state_json, {})
+            return `- [${row.entity_type}] ${row.name}（${row.status}）：${String(row.profile || '').slice(0, 300)}；当前状态=${JSON.stringify(state)}`
+        }).join('\n')),
+        section('最近十章摘要（按时间顺序）', summaries.map(row => `- 第 ${row.number} 章《${row.title}》：${row.summary}`).join('\n')),
+        section('近期已确认事件', events.map(row => `- 第 ${row.chapter_number} 章 [${row.event_type}] ${row.description}${row.story_time ? `（故事时间：${row.story_time}）` : ''}`).join('\n')),
+    ]
+    if (query.trim()) {
+        out.push(section(`关键词检索结果（关键词：${query.trim()}；自动关键词匹配，仅供参考，请核对来源）`, formatSearchHits(hits)))
+    }
+    return out.join('\n')
+}
+
+const characterPrompt = (context: string, query: string, instruction: string) => `请根据项目当前上下文，为这部小说设计人物。
+
+【作者输入（身份、关系、关键词或数量要求）】
+${query || '未填写。请根据故事大纲与已有角色缺口，自行设计 1–2 位对主线有价值的人物。'}
+
+【补充要求】
+${instruction || '无'}
+
+【项目上下文】
+${context}
+
+【数量规则】
+- 人物数量由作者输入决定：明确指定人数时严格照做；描述的是单个角色时只生成 1 人；描述的是一个群体或关系网时（例如「领主的亲戚」「主角的师门」），按剧情需要生成 2–4 位彼此关系呼应的人物。
+- 除非作者明确要求，否则不要超过 4 位，最多 6 位，不要为凑数生成无关人物。
+
+【设计要求】
+- 新人物姓名不得与已有人物重名，也不得彼此重名；如果作者输入指向已有角色或势力，要合理建立关系，但不得改写已批准设定。
+- 人物档案写清身份、外在特征、性格、目标与动机、秘密或矛盾、与主要人物关系、可推动的剧情作用；与世界观力量体系、社会结构、时间线一致。
+- 上下文中未明确的事实可以合理补全，但不得与已批准设定冲突；与检索片段矛盾时以项目设定和更明确的上下文为准。
+- role 使用简短定位（如 主角 / 配角 / 反派 / 导师 / 亲属 等）。
+- status 只能是 alive、dead、unknown。
+- aliases 为别名数组，没有则为空数组。
+- current_state 使用中文键名（如 身份、所在位置、与主角关系、当前处境），所有值均为字符串。
+
+只输出一个 JSON 对象：
+{"characters":[{"name":"人物姓名","role":"配角","profile":"人物档案","aliases":[],"status":"alive","current_state":{"身份":"","所在位置":"","与主角关系":""}}]}`
+
+function normalizeGeneratedCharacter(input: unknown): GeneratedCharacter | null {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return null
+    const source = input as Record<string, unknown>
+    const name = requireString(source.name).trim().slice(0, 100)
+    if (!name) return null
+    const role = requireString(source.role).trim().slice(0, 60) || '配角'
+    const profile = requireString(source.profile).trim().slice(0, 8000)
+    const rawStatus = requireString(source.status).trim().toLowerCase()
+    const status = rawStatus === 'dead' ? 'dead' : rawStatus === 'unknown' ? 'unknown' : 'alive'
+    const aliases = Array.isArray(source.aliases)
+        ? source.aliases.map(item => requireString(item).trim()).filter(Boolean).slice(0, 10)
+        : []
+    const state: Record<string, string> = {}
+    if (source.current_state && typeof source.current_state === 'object' && !Array.isArray(source.current_state)) {
+        for (const [rawKey, rawValue] of Object.entries(source.current_state as Record<string, unknown>)) {
+            const key = String(rawKey).trim().slice(0, 60)
+            const value = typeof rawValue === 'string' ? rawValue.trim() : rawValue == null ? '' : String(rawValue).trim()
+            if (key && value) state[key] = value.slice(0, 400)
+        }
+    }
+    return {name, role, profile, aliases, status, current_state: state}
+}
+
+function parseGeneratedCharacters(raw: string): GeneratedCharacter[] {
+    const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
+    const tryParse = (text: string): unknown => {
+        try {
+            return JSON.parse(text)
+        } catch {
+            return undefined
+        }
+    }
+    const candidates: unknown[] = []
+    const objStart = cleaned.indexOf('{')
+    const objEnd = cleaned.lastIndexOf('}')
+    if (objStart >= 0 && objEnd > objStart) candidates.push(tryParse(cleaned.slice(objStart, objEnd + 1)))
+    const arrStart = cleaned.indexOf('[')
+    const arrEnd = cleaned.lastIndexOf(']')
+    if (arrStart >= 0 && arrEnd > arrStart) candidates.push(tryParse(cleaned.slice(arrStart, arrEnd + 1)))
+    let rawList: unknown[] | null = null
+    for (const candidate of candidates) {
+        if (Array.isArray(candidate)) {
+            rawList = candidate
+            break
+        }
+        if (candidate && typeof candidate === 'object') {
+            const obj = candidate as Record<string, unknown>
+            if (Array.isArray(obj.characters)) {
+                rawList = obj.characters
+                break
+            }
+            if (obj.character) {
+                rawList = [obj.character]
+                break
+            }
+        }
+    }
+    if (!rawList) fail('模型返回的人物 JSON 无法解析，请重试。', 502)
+    const seen = new Set<string>()
+    const out: GeneratedCharacter[] = []
+    for (const item of rawList) {
+        const character = normalizeGeneratedCharacter(item)
+        if (!character || seen.has(character.name)) continue
+        seen.add(character.name)
+        out.push(character)
+        if (out.length >= 6) break
+    }
+    if (!out.length) fail('模型没有返回有效的人物档案，请重试。', 502)
+    return out
+}
+
+function demoGeneratedCharacters(query: string): GeneratedCharacter[] {
+    const pluralHint = /(多个|几个|两位|两个|三位|三个|多位|一群|一对|亲戚|家族|师门|同门|兄弟|姐妹|众人|们)/.test(query)
+    const base: GeneratedCharacter[] = [{
+        name: '青衫客',
+        role: '配角',
+        profile: '【演示档案】一名来历不明的游历修士，言谈间对主角的处境似有深意，可作为推动主线剧情的引路者。配置模型 API 后可生成针对本书世界观与已有剧情的专属人物。',
+        aliases: [],
+        status: 'alive',
+        current_state: {身份: '游历修士', 所在位置: '未定', 与主角关系: '待揭示'},
+    }]
+    if (pluralHint) {
+        base.push({
+            name: '素心居士',
+            role: '配角',
+            profile: '【演示档案】与青衫客有旧日渊源，性情沉静，掌握一段被刻意隐瞒的往事。用于演示一次生成多位人物候选的效果；配置模型 API 后会按上下文生成完整人物关系。',
+            aliases: [],
+            status: 'alive',
+            current_state: {身份: '居士', 所在位置: '未定', 与主角关系: '潜在的知情者'},
+        })
+    }
+    return base
 }
 
 function checkConsistency(projectId: string, chapter: SqlRow) {
@@ -1255,18 +1416,73 @@ export async function dispatchApi(method: string, segments: string[], body: any 
         }
         if (segments[2] === 'characters' && segments[3] === 'generate' && verb === 'POST') {
             const project = projectById(projectId)
-            const rows = all('SELECT name,role,profile FROM characters WHERE project_id=? ORDER BY updated_at DESC LIMIT 30', projectId)
-            const existingCharacters = rows.map(row => `- ${row.name}（${row.role || '未分类'}）：${row.profile}`).join('\n') || '（暂无已有人物）'
-            const isDemo = project.is_demo || !LLM_ENABLED
-            const prompt = `请为这部小说设计一个新的配角。\n\n【作者要求】\n${body.instruction || '无。请根据世界观和故事简介，自行设计一个对主线有价值的配角。'}\n\n【故事简介】\n${project.premise || '（未填写）'}\n\n【世界观圣经】\n${project.world_bible || '（未填写）'}\n\n【全书 / 当前卷大纲】\n${project.story_outline || '（未填写）'}\n\n【已有人物】\n${existingCharacters}\n\n输出 JSON：{"name":"人物姓名","role":"配角","profile":"人物档案","status":"alive","current_state":{"身份":"","所在位置":""}}`
-            const character = isDemo ? {
-                name: '青衫客',
-                role: '配角',
-                profile: '【演示档案】一名来历不明的游历修士，言谈间对主角的处境似有深意，可作为推动主线剧情的引路者。配置模型 API 后可生成针对本书世界观与已有剧情的专属配角。',
-                status: 'alive',
-                current_state: {身份: '游历修士', 所在位置: '未定'}
-            } : parseModelJson<any>(await llmGenerate(SYSTEM_CHARACTER, prompt, {temperature: 0.8}), '人物档案')
-            return {character, is_demo: isDemo}
+            const hasQuery = body.query !== undefined
+            const query = requireString(hasQuery ? body.query : body.instruction).trim()
+            const instruction = hasQuery ? requireString(body.instruction).trim() : ''
+            if (query.length > 2000) fail('人物需求不能超过 2000 个字符。', 400)
+            if (instruction.length > 2000) fail('补充要求不能超过 2000 个字符。', 400)
+            const searchQuery = query || instruction
+            const hits = searchQuery ? searchProject(projectId, searchQuery, {mode: 'manual', limit: 8}) : []
+            const isDemo = Boolean(project.is_demo) || !LLM_ENABLED
+            const existingNames = new Set(
+                all('SELECT name FROM characters WHERE project_id=?', projectId).map(row => String(row.name || '').trim()),
+            )
+            const conflictsOf = (characters: GeneratedCharacter[]) =>
+                characters.map(item => item.name).filter(name => existingNames.has(name))
+            if (isDemo) {
+                const characters = demoGeneratedCharacters(query)
+                return {characters, search_matches: hits, conflicts: conflictsOf(characters), is_demo: true}
+            }
+            const context = characterGenerationContext(project, searchQuery, hits)
+            const raw = await llmGenerate(SYSTEM_CHARACTER, characterPrompt(context, query, instruction), {temperature: 0.85, maxTokens: 8000})
+            const characters = parseGeneratedCharacters(raw)
+            return {characters, search_matches: hits, conflicts: conflictsOf(characters), is_demo: false}
+        }
+        if (segments[2] === 'characters' && segments[3] === 'batch' && segments.length === 4 && verb === 'POST') {
+            projectById(projectId)
+            const items: any[] = Array.isArray(body.characters) ? body.characters : []
+            if (!items.length) fail('没有可保存的人物。', 400)
+            if (items.length > 10) fail('一次最多保存 10 位人物。', 400)
+            const seenNames = new Set<string>()
+            const prepared = items.map((item: any) => {
+                const source = item && typeof item === 'object' ? item : {}
+                const name = requireString(source.name).trim()
+                if (!name || name.length > 100) fail('人物名称必填，且不能超过 100 个字符。', 400)
+                if (seenNames.has(name)) fail(`人物名称「${name}」重复，请修改后再保存。`, 400)
+                seenNames.add(name)
+                const rawStatus = requireString(source.status).trim().toLowerCase()
+                const status = rawStatus === 'dead' ? 'dead' : rawStatus === 'unknown' ? 'unknown' : 'alive'
+                const aliases = Array.isArray(source.aliases)
+                    ? source.aliases.map((alias: unknown) => requireString(alias).trim()).filter(Boolean).slice(0, 10)
+                    : []
+                const currentState: Record<string, string> = {}
+                if (source.current_state && typeof source.current_state === 'object' && !Array.isArray(source.current_state)) {
+                    for (const [rawKey, rawValue] of Object.entries(source.current_state as Record<string, unknown>)) {
+                        const key = String(rawKey).trim().slice(0, 60)
+                        const value = typeof rawValue === 'string' ? rawValue.trim() : rawValue == null ? '' : String(rawValue).trim()
+                        if (key && value) currentState[key] = value.slice(0, 400)
+                    }
+                }
+                return {
+                    name,
+                    role: requireString(source.role).trim().slice(0, 60),
+                    profile: requireString(source.profile).trim().slice(0, 20000),
+                    status,
+                    aliases,
+                    current_state: currentState,
+                }
+            })
+            const timestamp = now()
+            return transaction(() => prepared.map(item => {
+                const id = makeId('char')
+                run('INSERT INTO characters(id,project_id,name,aliases_json,role,profile,current_state_json,status,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
+                    id, projectId, item.name, json(item.aliases), item.role, item.profile, json(item.current_state), item.status, timestamp)
+                return {
+                    ...one('SELECT * FROM characters WHERE id=?', id),
+                    aliases: item.aliases,
+                    current_state: item.current_state,
+                }
+            }))
         }
         if (segments[2] === 'characters' && segments.length === 3 && verb === 'POST') return createCharacter(projectId, body)
         if (segments[2] === 'characters' && segments[3] && segments.length === 4 && verb === 'PATCH') return updateCharacter(projectId, segments[3], body, 'character')

@@ -35,7 +35,7 @@ import {flash} from '@/lib/toast'
 import {formatNumber, rowsFromState, stateFromRows} from '@/lib/utils'
 import {useHotkeys} from '@/hooks/useHotkeys'
 import type {
-    Chapter, Character, EditorTab, Entity, GeneratedSettings, Health, Memory, ModalKey, Preview, Project, Proposal, ViewKey,
+    Chapter, Character, EditorTab, Entity, GeneratedCharacter, GeneratedCharactersResult, GeneratedSettings, Health, Memory, ModalKey, Preview, Project, Proposal, ViewKey,
 } from '@/lib/types'
 
 const LAST_PROJECT_KEY = 'novel-studio:lastProjectId'
@@ -64,7 +64,9 @@ function App() {
     const [characterForm, setCharacterForm] = useState<CharacterForm>(EMPTY_CHARACTER_FORM)
     const [entityForm, setEntityForm] = useState<EntityForm>(EMPTY_ENTITY_FORM)
     const [inputModal, setInputModal] = useState<InputModalState | null>(null)
+    const [genQuery, setGenQuery] = useState('')
     const [genInstruction, setGenInstruction] = useState('')
+    const [characterPreview, setCharacterPreview] = useState<GeneratedCharactersResult | null>(null)
     const [settingsIdea, setSettingsIdea] = useState('')
     const [settingsInstruction, setSettingsInstruction] = useState('')
     const [settingsPreview, setSettingsPreview] = useState<GeneratedSettings | null>(null)
@@ -473,23 +475,43 @@ function App() {
         } : EMPTY_ENTITY_FORM)
         setModal('entity')
     }
-    const generateCharacter = () => confirmModelCall(
-        '调用模型生成配角？',
-        '将把项目设定、故事简介与你的介绍发送给模型设计配角档案。结果会先填入人物档案弹窗，确认保存后才会入库。',
-        '生成配角',
-        () => run('generate-character', async () => {
+    const openGenerateCharacter = () => {
+        setGenQuery('')
+        setGenInstruction('')
+        setCharacterPreview(null)
+        setModal('generate-character')
+    }
+    const closeGenerateCharacter = () => {
+        if (inFlight.current) return
+        setModal(null)
+        setCharacterPreview(null)
+    }
+    const generateCharacters = () => confirmModelCall(
+        '调用模型生成人物？',
+        '将把故事基础、世界观、大纲、已有人物与近期剧情上下文，以及按你的输入检索到的章节与已批准记忆片段发送给模型，生成一位或多位人物候选。结果先进入预览，你确认或修改后才保存入库。',
+        '生成人物',
+        () => void run('generate-character', async () => {
             if (!project) return
-            const result = await api.generateCharacter(project.id, genInstruction.trim())
-            const c = result.character || {}
-            setCharacterForm({
-                id: '', name: c.name || '', role: c.role || '配角', profile: c.profile || '',
-                status: c.status === 'dead' ? 'dead' : c.status === 'unknown' ? 'unknown' : 'alive',
-                state_rows: rowsFromState(c.current_state), effective_chapter: '',
+            const result = await api.generateCharacters(project.id, {
+                query: genQuery.trim(),
+                instruction: genInstruction.trim(),
             })
-            setModal('character')
-            flash(result.is_demo ? '已生成演示配角，确认后保存；配置通用 API 可按世界观生成专属配角' : '配角候选已生成，请确认或修改后保存')
+            setCharacterPreview(result)
+            flash(result.is_demo
+                ? '已生成演示人物，请确认或修改后保存；配置模型 API 可按上下文生成专属人物'
+                : `已生成 ${result.characters.length} 位人物候选，请确认或修改后保存`)
         }),
     )
+    const saveGeneratedCharacters = (characters: GeneratedCharacter[]) => void run('save-generated-characters', async () => {
+        if (!project) return
+        if (!characters.length) throw new Error('请至少保留一位要保存的人物')
+        if (characters.some(c => !c.name.trim())) throw new Error('请填写人物名称')
+        await api.saveCharacters(project.id, characters)
+        await loadProject(project.id)
+        setCharacterPreview(null)
+        setModal(null)
+        flash(`已保存 ${characters.length} 位人物`)
+    })
     const saveCharacter = () => run('character', async () => {
         if (!project || !characterForm.name.trim()) throw new Error('请填写人物名称')
         const current_state = stateFromRows(characterForm.state_rows)
@@ -727,10 +749,7 @@ function App() {
                     {view === 'characters' && (
                         <CharactersView memory={memory} onEditCharacter={openCharacterEditor}
                                         onEditEntity={openEntityEditor}
-                                        onGenerate={() => {
-                                            setGenInstruction('')
-                                            setModal('generate-character')
-                                        }}/>
+                                        onGenerate={openGenerateCharacter}/>
                     )}
                     {view === 'memory' && (
                         <MemoryView memory={memory}
@@ -796,9 +815,11 @@ function App() {
         <EntityModal open={modal === 'entity'} form={entityForm} busy={busy}
                      onForm={patch => setEntityForm({...entityForm, ...patch})}
                      onCancel={() => setModal(null)} onSubmit={saveEntity}/>
-        <GenerateCharacterModal open={modal === 'generate-character'} instruction={genInstruction} busy={busy}
-                                onInstruction={setGenInstruction} onCancel={() => setModal(null)}
-                                onSubmit={generateCharacter}/>
+        <GenerateCharacterModal open={modal === 'generate-character'} query={genQuery} instruction={genInstruction}
+                                preview={characterPreview} busy={busy}
+                                onQuery={setGenQuery} onInstruction={setGenInstruction}
+                                onCancel={closeGenerateCharacter} onSubmit={generateCharacters}
+                                onReset={() => setCharacterPreview(null)} onSave={saveGeneratedCharacters}/>
         <ReviewModal open={modal === 'review'} reviewText={reviewText} onCancel={() => setModal(null)}/>
         <PromptModal open={!!promptPreview} model={promptPreview?.model || ''}
                      system={promptPreview?.system || ''} user={promptPreview?.user || ''}

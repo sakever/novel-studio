@@ -103,3 +103,19 @@ export type SearchResult = {
     matched_terms: string[];
     score: number
 }
+
+export type GeneratedCharacter = {
+    name: string;
+    role: string;
+    profile: string;
+    aliases: string[];
+    status: string;
+    current_state: Record<string, string>
+}
+
+export type GeneratedCharactersResult = {
+    characters: GeneratedCharacter[];
+    search_matches: SearchResult[];
+    conflicts: string[];
+    is_demo: boolean
+}

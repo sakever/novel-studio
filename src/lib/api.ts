@@ -1,4 +1,4 @@
-import type {Chapter, GeneratedSettings, Health, Memory, Project, Proposal, SearchResult} from './types'
+import type {Chapter, Character, GeneratedCharacter, GeneratedCharactersResult, GeneratedSettings, Health, Memory, Project, Proposal, SearchResult} from './types'
 
 export const API = '/api'
 export const OFFLINE_MESSAGE = '无法连接 Novel Studio。请确认 Next.js 应用已启动，然后重试。'
@@ -85,10 +85,14 @@ export const api = {
         request(`/projects/${projectId}/memory/knowledge/${id}`, {method: 'PATCH', body: JSON.stringify(patch)}),
     deleteKnowledge: (projectId: string, id: string) =>
         request(`/projects/${projectId}/memory/knowledge/${id}`, {method: 'DELETE'}),
-    generateCharacter: (projectId: string, instruction: string) =>
-        request<{ character: any; is_demo: boolean }>(
+    generateCharacters: (projectId: string, payload: { query: string; instruction?: string }) =>
+        request<GeneratedCharactersResult>(
             `/projects/${projectId}/characters/generate`,
-            {method: 'POST', body: JSON.stringify({instruction})}),
+            {method: 'POST', body: JSON.stringify(payload)}),
+    saveCharacters: (projectId: string, characters: GeneratedCharacter[]) =>
+        request<Character[]>(
+            `/projects/${projectId}/characters/batch`,
+            {method: 'POST', body: JSON.stringify({characters})}),
     generateSettings: (projectId: string, payload: { idea: string; instruction?: string; current?: Partial<Project> }) =>
         request<{ settings: GeneratedSettings; is_demo: boolean }>(
             `/projects/${projectId}/settings/generate`,

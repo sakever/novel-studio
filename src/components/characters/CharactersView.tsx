@@ -171,7 +171,7 @@ export default function CharactersView(p: Props) {
             <span className="type-caption text-muted-foreground">共 {records.length} 份档案</span>
             <div className="ml-auto flex flex-wrap items-center gap-2">
                 <Button variant="outline" size="sm" onClick={p.onGenerate}>
-                    <WandSparkles size={14}/>AI 生成配角
+                    <WandSparkles size={14}/>AI 生成人物
                 </Button>
                 <Button variant="outline" size="sm" onClick={() => p.onEditEntity()}>
                     <Plus size={14}/>新增实体

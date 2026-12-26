@@ -6,6 +6,8 @@ import {readDraftStream} from './draftStream'
 import {Toaster} from '@/components/ui/sonner'
 import {TooltipProvider} from '@/components/ui/tooltip'
 import {Button} from '@/components/ui/button'
+import {Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle} from '@/components/ui/empty'
+import {ResizableHandle, ResizablePanel, ResizablePanelGroup} from '@/components/ui/resizable'
 import {Sheet, SheetContent, SheetTitle} from '@/components/ui/sheet'
 import Sidebar from '@/components/layouts/Sidebar'
 import Topbar from '@/components/layouts/Topbar'
@@ -13,7 +15,6 @@ import OfflineBanner from '@/components/layouts/OfflineBanner'
 import PageHeader from '@/components/composed/PageHeader'
 import ChapterDesk from '@/components/studio/ChapterDesk'
 import ChapterInfoRail from '@/components/studio/ChapterInfoRail'
-import SearchRail from '@/components/studio/SearchRail'
 import WorldView from '@/components/world/WorldView'
 import CharactersView from '@/components/characters/CharactersView'
 import MemoryView from '@/components/memory/MemoryView'
@@ -34,8 +35,9 @@ import {api, isConflict, isOfflineError} from '@/lib/api'
 import {flash} from '@/lib/toast'
 import {formatNumber, rowsFromState, stateFromRows} from '@/lib/utils'
 import {useHotkeys} from '@/hooks/useHotkeys'
+import {useMediaQuery} from '@/hooks/useMediaQuery'
 import type {
-    Chapter, Character, EditorTab, Entity, GeneratedCharacter, GeneratedCharactersResult, GeneratedSettings, Health, Memory, ModalKey, Preview, Project, Proposal, ViewKey,
+    Chapter, Character, EditorTab, Entity, GeneratedCharacter, GeneratedCharactersResult, GeneratedSettings, Health, Memory, ModalKey, Preview, Project, Proposal, SearchResult, ViewKey,
 } from '@/lib/types'
 
 const LAST_PROJECT_KEY = 'novel-studio:lastProjectId'
@@ -74,6 +76,7 @@ function App() {
     const [modelConfirm, setModelConfirm] = useState<ModelConfirmInfo | null>(null)
     const [promptPreview, setPromptPreview] = useState<{system: string; user: string; model: string} | null>(null)
     const [fillResult, setFillResult] = useState<{fragment: string; instruction: string} | null>(null)
+    const wideStudio = useMediaQuery('(min-width: 1280px)')
 
     const loadProjects = useCallback(async (preferredId?: string) => {
         const [p, h] = await Promise.all([api.listProjects(), api.health()])
@@ -648,6 +651,57 @@ function App() {
                                                         replacesConfirmed={proposals.some(item => item.chapter_id === p.chapter_id && item.status === 'approved' && item.id !== p.id)}
                                                         onApprove={approveProposal} onReject={rejectProposal}/>
 
+    const chooseSearchResult = (r: SearchResult) => {
+        const found = chapters.find(c => c.id === r.chapter_id)
+            || (r.chapter_number != null ? chapters.find(c => c.number === r.chapter_number) : undefined)
+        if (found && found.id !== chapter?.id) chooseChapter(found)
+    }
+
+    const studioHeader = project ? <PageHeader className="mb-4 shrink-0" eyebrow="CREATIVE WORKSPACE" title={project.title}
+        description={<>{chapters.length} 章 · {formatNumber(totalWordCount)} 字 · 目标完成 {percent}%</>}
+        action={<Button variant="outline" onClick={openChapterModal}><FilePlus2 size={16}/>新建章节</Button>}/> : null
+
+    const studioMain = <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+        {chapter ? (
+            <ChapterDesk chapter={chapter} preview={preview} busy={busy} dirty={dirty}
+                         confirmed={confirmed} tab={activeEditor} onTab={setActiveEditor}
+                         onEdit={edits => setChapter({...chapter, ...edits})}
+                         onPreview={setPreview} onSave={saveAndFlash} onAdopt={adoptPreview}
+                         onStop={() => stream.current?.abort()} onOutline={openOutlineModal}
+                         onDraft={generateDraft} onReview={review} onExtract={extractMemory}
+                         onFill={fillFragment}
+                         proposals={pendingProposals.filter(p => p.chapter_id === chapter.id).map(proposalCard)}
+                         onNext={() => {
+                             const next = chapters.find(c => c.number > chapter.number)
+                             if (next) chooseChapter(next); else openChapterModal()
+                         }}/>
+        ) : (
+            <Empty className="flex-1 border border-dashed border-line">
+                <EmptyHeader>
+                    <EmptyMedia variant="icon"><BookOpen size={20}/></EmptyMedia>
+                    <EmptyTitle>故事从第一章开始</EmptyTitle>
+                    <EmptyDescription>先写下第一个冲突，其他设定可以随时补充。</EmptyDescription>
+                </EmptyHeader>
+                <EmptyContent>
+                    <Button onClick={openChapterModal}><Plus size={16}/>新建第一章</Button>
+                </EmptyContent>
+            </Empty>
+        )}
+    </div>
+
+    const studioRail = chapter ? <div className="w-full space-y-4">
+        <ChapterInfoRail chapter={chapter} project={project} busy={busy}
+                         confirmed={confirmed}
+                         pendingCount={pendingProposals.filter(p => p.chapter_id === chapter.id).length}
+                         onOutline={openOutlineModal}
+                         onDraft={generateDraft} onReview={review}
+                         onExtract={extractMemory}
+                         onViewPrompt={viewPrompt} onFill={fillFragment}
+                         fillResult={fillResult}
+                         onApplyFill={applyFill} onCopyFill={copyFill}
+                         onSearch={onSearch} onChooseSearchResult={chooseSearchResult}/>
+    </div> : null
+
     const sidebarProps = {
         projects, project, chapters, chapterId: chapter?.id, view, pendingProposals: pendingProposals.length,
         onSelectProject: (id: string) => navigate(async () => {
@@ -679,67 +733,47 @@ function App() {
                         onSave={() => void saveAndFlash()}/>
                 {offline && <OfflineBanner busy={busy === 'reconnect'} onReconnect={reconnect}/>}
 
-                {!project ? <div className="flex flex-1 flex-col items-center justify-center gap-5 px-6 text-center">
-                    <div className="flex size-16 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                        <BookOpen size={38}/>
-                    </div>
-                    <div>
-                        <h1 className="font-serif type-display">开始写第一章</h1>
-                        <p className="mt-2 type-body text-muted-foreground">从一句故事设想开始，或打开示例，试写并确认一章。</p>
-                    </div>
-                    <div className="flex gap-3">
-                        <Button size="lg" onClick={() => setModal('project')}><Plus size={17}/>创建小说</Button>
-                        <Button size="lg" variant="outline" onClick={openDemo}
-                                disabled={!!busy || offline}>打开示例</Button>
-                    </div>
-                </div> : <>
-                    {view === 'studio' && (
-                        <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-6 lg:px-7 xl:flex-row">
-                            <div className="flex min-w-0 flex-1 flex-col">
-                                <PageHeader eyebrow="CREATIVE WORKSPACE" title={project.title}
-                                            description={<>{chapters.length} 章 · {formatNumber(totalWordCount)} 字 · 目标 {percent}%</>}
-                                            action={<Button variant="outline" onClick={openChapterModal}><FilePlus2 size={16}/>新建章节</Button>}/>
-                                {chapter ? (
-                                    <ChapterDesk chapter={chapter} preview={preview} busy={busy} dirty={dirty}
-                                                 confirmed={confirmed} tab={activeEditor} onTab={setActiveEditor}
-                                                 onEdit={edits => setChapter({...chapter, ...edits})}
-                                                 onPreview={setPreview} onSave={saveAndFlash} onAdopt={adoptPreview}
-                                                 onStop={() => stream.current?.abort()} onOutline={openOutlineModal}
-                                                 onDraft={generateDraft} onReview={review} onExtract={extractMemory}
-                                                 onFill={fillFragment}
-                                                 proposals={pendingProposals.filter(p => p.chapter_id === chapter.id).map(proposalCard)}
-                                                 onNext={() => {
-                                                     const next = chapters.find(c => c.number > chapter.number)
-                                                     if (next) chooseChapter(next); else openChapterModal()
-                                                 }}/>
-                                ) : (
-                                    <div
-                                        className="flex flex-1 flex-col items-center justify-center gap-4 rounded-lg border border-dashed border-line px-6 py-16 text-center">
-                                        <h3 className="font-serif type-title">故事从第一章开始</h3>
-                                        <p className="type-body text-muted-foreground">先写下第一个冲突，其他设定可以随时补充。</p>
-                                        <Button onClick={openChapterModal}><Plus size={16}/>新建第一章</Button>
-                                    </div>
-                                )}
+                {!project ? <div className="flex flex-1 flex-col items-center justify-center px-6 py-10">
+                    <Empty className="max-w-lg border-0">
+                        <EmptyHeader>
+                            <EmptyMedia variant="icon"><BookOpen size={24}/></EmptyMedia>
+                            <EmptyTitle>开始写第一章</EmptyTitle>
+                            <EmptyDescription>从一句故事设想开始，或打开示例，试写并确认一章。</EmptyDescription>
+                        </EmptyHeader>
+                        <EmptyContent>
+                            <div className="flex gap-3">
+                                <Button size="lg" onClick={() => setModal('project')}><Plus size={17}/>创建小说</Button>
+                                <Button size="lg" variant="outline" onClick={openDemo}
+                                        disabled={!!busy || offline}>打开示例</Button>
                             </div>
-                            <div className="w-full shrink-0 space-y-4 xl:w-72">
-                                {chapter && <ChapterInfoRail chapter={chapter} project={project} busy={busy}
-                                                             confirmed={confirmed}
-                                                             pendingCount={pendingProposals.filter(p => p.chapter_id === chapter.id).length}
-                                                             onOutline={openOutlineModal}
-                                                             onDraft={generateDraft} onReview={review}
-                                                             onExtract={extractMemory}
-                                                             onViewPrompt={viewPrompt} onFill={fillFragment}
-                                                             fillResult={fillResult}
-                                                             onApplyFill={applyFill} onCopyFill={copyFill}/>}
-                                <SearchRail busy={busy} onSearch={onSearch}
-                                            onChoose={r => {
-                                                const found = chapters.find(c => c.id === r.chapter_id)
-                                                    || (r.chapter_number != null ? chapters.find(c => c.number === r.chapter_number) : undefined)
-                                                if (found && found.id !== chapter?.id) chooseChapter(found)
-                                            }}/>
+                        </EmptyContent>
+                    </Empty>
+                </div> : <>
+                    {view === 'studio' && (wideStudio ? (
+                        <div className="mx-auto flex h-[calc(100dvh-4rem)] w-full max-w-[1680px] flex-col overflow-hidden px-4 py-5 lg:px-7">
+                            {studioHeader}
+                            <div className="flex min-h-0 flex-1 gap-4">
+                                {chapter && studioRail ? (
+                                    <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
+                                        <ResizablePanel defaultSize="74%" minSize="55%" className="flex h-full min-h-0 min-w-0 flex-col">
+                                            {studioMain}
+                                        </ResizablePanel>
+                                        <ResizableHandle withHandle className="mx-3 my-2 bg-transparent after:bg-transparent"/>
+                                        <ResizablePanel defaultSize="26%" minSize="260px" maxSize="420px"
+                                                         className="h-full min-h-0 overflow-y-auto pb-1 pl-0.5 pr-1">
+                                            {studioRail}
+                                        </ResizablePanel>
+                                    </ResizablePanelGroup>
+                                ) : studioMain}
                             </div>
                         </div>
-                    )}
+                    ) : (
+                        <div className="mx-auto flex w-full max-w-[1680px] flex-col gap-5 px-4 py-5 lg:px-7">
+                            {studioHeader}
+                            {studioMain}
+                            {studioRail}
+                        </div>
+                    ))}
                     {view === 'world' && (
                         <WorldView project={project} busy={busy} worldDirty={worldDirty}
                                    onEdit={patch => setProject({...project, ...patch})}

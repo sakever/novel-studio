@@ -1,7 +1,10 @@
-import {BookOpen, Check, ClipboardCheck, Copy, Sparkles, WandSparkles} from 'lucide-react'
+import {useState} from 'react'
+import {BookOpen, Check, ClipboardCheck, Copy, Search, Sparkles, WandSparkles} from 'lucide-react'
 import {Button} from '@/components/ui/button'
-import {formatDateTime, formatNumber, parseOutline} from '@/lib/utils'
-import type {Chapter, Project} from '@/lib/types'
+import {Progress} from '@/components/ui/progress'
+import SearchRail from './SearchRail'
+import {cn, formatDateTime, formatNumber, parseOutline} from '@/lib/utils'
+import type {Chapter, Project, SearchResult} from '@/lib/types'
 
 type FillResult = {fragment: string; instruction: string}
 
@@ -20,6 +23,8 @@ type Props = {
     fillResult: FillResult | null;
     onApplyFill: () => void;
     onCopyFill: () => void;
+    onSearch: (query: string) => Promise<SearchResult[]>;
+    onChooseSearchResult: (result: SearchResult) => void;
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -30,9 +35,17 @@ const railCard = 'wb-panel p-4'
 const lineLabel = 'type-caption text-muted-foreground'
 const lineValue = 'type-caption font-medium text-foreground/90'
 
-/** 章节工作台右侧栏：章节信息 + 创作助手（全部真实数据与操作） */
+type RailTab = 'assistant' | 'search'
+
+const RAIL_TABS: [RailTab, string, typeof Sparkles][] = [
+    ['assistant', '创作助手', Sparkles],
+    ['search', '搜索前文', Search],
+]
+
+/** 章节工作台右侧栏：章节信息 + 「创作助手 / 搜索前文」标签页 */
 export default function ChapterInfoRail(p: Props) {
     const {chapter, project, busy, confirmed} = p
+    const [railTab, setRailTab] = useState<RailTab>('assistant')
     const outline = parseOutline(chapter.outline)
     const completeOutline = !outline || [outline.goal, ...outline.beats, outline.ending].every(part => part.trim())
     const percent = project ? Math.min(100, Math.round(((project.total_words || 0) / (project.target_words || 1)) * 100)) : 0
@@ -40,6 +53,7 @@ export default function ChapterInfoRail(p: Props) {
     const hasBody = !!chapter.body.trim()
     const hasOutline = !!chapter.outline.trim()
     const hasPlaceholder = /\{[\s\S]*?\}/.test(chapter.body)
+
     return <div className="space-y-4">
         <section className={railCard}>
             <h2 className="mb-3 flex items-center gap-2 border-b border-line pb-3 type-heading">
@@ -72,67 +86,84 @@ export default function ChapterInfoRail(p: Props) {
                         <span className={lineLabel}>项目进度</span>
                         <strong className={lineValue}>{formatNumber(project.total_words || 0)} / {formatNumber(project.target_words || 0)} 字</strong>
                     </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                        <div className="h-full rounded-full bg-primary transition-all" style={{width: `${percent}%`}}/>
-                    </div>
+                    <Progress value={percent} aria-label="目标字数完成度"/>
                 </div>
             )}
         </section>
 
-        <section className={`${railCard} ai-rail-glow relative overflow-hidden`}>
-            <h2 className="mb-4 flex items-center gap-2 type-heading">
-                <Sparkles size={17} className="text-primary"/>创作助手
-            </h2>
-            <div className="space-y-2">
-                <Button variant="outline" size="sm" className="w-full justify-center" disabled={!!busy} onClick={p.onOutline}>
-                    <WandSparkles size={15}/>生成章纲
-                </Button>
-                <Button size="sm" className="w-full justify-center"
-                        disabled={!!busy || confirmed || !hasOutline || !completeOutline} onClick={p.onDraft}>
-                    <Sparkles size={15}/>生成正文
-                </Button>
-                <Button variant="outline" size="sm" className="w-full justify-center"
-                        disabled={!!busy || !hasBody} onClick={p.onReview}>
-                    <ClipboardCheck size={15}/>审查本章
-                </Button>
-                <Button variant="outline" size="sm" className="w-full justify-center"
-                        disabled={!!busy || !hasBody} onClick={p.onExtract}>
-                    {confirmed ? '重新提取记忆' : '提取记忆'}
-                </Button>
-                <Button variant="outline" size="sm" className="w-full justify-center"
-                        disabled={!!busy || !hasOutline} onClick={p.onViewPrompt}>
-                    <ClipboardCheck size={15}/>查看生成入参
-                </Button>
-                <Button variant="outline" size="sm" className="w-full justify-center"
-                        disabled={!!busy || !hasPlaceholder} onClick={p.onFill}>
-                    <WandSparkles size={15}/>填充 {'{}'} 片段
-                </Button>
+        <section className="wb-panel">
+            <div role="tablist" aria-label="创作助手与搜索"
+                 className="flex border-b border-line px-2">
+                {RAIL_TABS.map(([key, label, Icon]) => (
+                    <button key={key} type="button" role="tab" aria-selected={railTab === key}
+                            className={cn('relative flex h-11 flex-1 items-center justify-center gap-1.5 px-2 type-caption font-medium transition-colors',
+                                railTab === key
+                                    ? 'text-primary after:absolute after:inset-x-3 after:bottom-0 after:h-[3px] after:rounded-full after:bg-primary'
+                                    : 'text-muted-foreground hover:text-foreground')}
+                            onClick={() => setRailTab(key)}>
+                        <Icon size={14}/>{label}
+                    </button>
+                ))}
             </div>
-            <p className="mt-4 border-t border-line pt-3 type-caption text-muted-foreground">
-                未配置 API？点「查看生成入参」→「复制全部」，粘贴到网页 AI 即可生成正文。站内生成结果需「采用并保存」后才会写入正文。
-            </p>
-        </section>
 
-        {p.fillResult && (
-            <section className={railCard}>
-                <h2 className="mb-3 flex items-center justify-between gap-2 border-b border-line pb-3 type-heading">
-                    <span className="flex items-center gap-2"><WandSparkles size={15} className="text-primary"/>片段补写</span>
-                    <span className="type-caption font-normal text-muted-foreground">填入正文</span>
-                </h2>
-                <p className="mb-2 type-caption text-muted-foreground">
-                    写作要求：{p.fillResult.instruction}
-                </p>
-                <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-panel-raised px-3 py-2.5 font-serif type-body">{p.fillResult.fragment}</pre>
-                <div className="mt-3 flex gap-2">
-                    <Button size="sm" className="flex-1" disabled={!!busy} onClick={p.onApplyFill}>
-                        <Check size={15}/>回填到正文
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={p.onCopyFill}>
-                        <Copy size={14}/>复制
-                    </Button>
+            {railTab === 'assistant' ? (
+                <div className="p-4">
+                    <div className="space-y-2">
+                        <Button variant="outline" size="sm" className="w-full justify-center" disabled={!!busy} onClick={p.onOutline}>
+                            <WandSparkles size={15}/>生成章纲
+                        </Button>
+                        <Button size="sm" className="w-full justify-center"
+                                disabled={!!busy || confirmed || !hasOutline || !completeOutline} onClick={p.onDraft}>
+                            <Sparkles size={15}/>生成正文
+                        </Button>
+                        <Button variant="outline" size="sm" className="w-full justify-center"
+                                disabled={!!busy || !hasBody} onClick={p.onReview}>
+                            <ClipboardCheck size={15}/>审查本章
+                        </Button>
+                        <Button variant="outline" size="sm" className="w-full justify-center"
+                                disabled={!!busy || !hasBody} onClick={p.onExtract}>
+                            {confirmed ? '重新提取记忆' : '提取记忆'}
+                        </Button>
+                        <Button variant="outline" size="sm" className="w-full justify-center"
+                                disabled={!!busy || !hasOutline} onClick={p.onViewPrompt}>
+                            <ClipboardCheck size={15}/>查看生成入参
+                        </Button>
+                        <Button variant="outline" size="sm" className="w-full justify-center"
+                                disabled={!!busy || !hasPlaceholder} onClick={p.onFill}>
+                            <WandSparkles size={15}/>填充 {'{}'} 片段
+                        </Button>
+                    </div>
+                    <p className="mt-4 border-t border-line pt-3 type-caption text-muted-foreground">
+                        未配置 API？点「查看生成入参」→「复制全部」，粘贴到网页 AI 即可生成正文。站内生成结果需「采用并保存」后才会写入正文。
+                    </p>
+
+                    {p.fillResult && (
+                        <div className="mt-4 border-t border-line pt-4">
+                            <h3 className="mb-2 flex items-center justify-between gap-2 type-heading">
+                                <span className="flex items-center gap-2"><WandSparkles size={15} className="text-primary"/>片段补写</span>
+                                <span className="type-caption font-normal text-muted-foreground">填入正文</span>
+                            </h3>
+                            <p className="mb-2 type-caption text-muted-foreground">
+                                写作要求：{p.fillResult.instruction}
+                            </p>
+                            <pre className="max-h-60 overflow-auto whitespace-pre-wrap rounded-md border border-line bg-panel-raised px-3 py-2.5 font-serif type-body">{p.fillResult.fragment}</pre>
+                            <div className="mt-3 flex gap-2">
+                                <Button size="sm" className="flex-1" disabled={!!busy} onClick={p.onApplyFill}>
+                                    <Check size={15}/>回填到正文
+                                </Button>
+                                <Button variant="outline" size="sm" onClick={p.onCopyFill}>
+                                    <Copy size={14}/>复制
+                                </Button>
+                            </div>
+                            <p className="mt-2 type-caption text-muted-foreground">回填会替换正文中第一个 {'{}'} 占位；替换后记得保存（Ctrl+S）。</p>
+                        </div>
+                    )}
                 </div>
-                <p className="mt-2 type-caption text-muted-foreground">回填会替换正文中第一个 {'{}'} 占位；替换后记得保存（Ctrl+S）。</p>
-            </section>
-        )}
+            ) : (
+                <div className="p-4">
+                    <SearchRail busy={busy} onSearch={p.onSearch} onChoose={p.onChooseSearchResult}/>
+                </div>
+            )}
+        </section>
     </div>
 }

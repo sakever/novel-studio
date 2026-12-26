@@ -1,8 +1,8 @@
 import {useState} from 'react'
-import {AlertCircle, Check, ChevronRight, LoaderCircle, WandSparkles} from 'lucide-react'
+import {AlertCircle, Check, LoaderCircle, WandSparkles} from 'lucide-react'
 import {Button} from '@/components/ui/button'
-import {Dialog, DialogContent, DialogHeader, DialogTitle} from '@/components/ui/dialog'
 import PageHeader from '@/components/composed/PageHeader'
+import {cn} from '@/lib/utils'
 import type {Project} from '@/lib/types'
 
 type Props = {
@@ -20,12 +20,11 @@ type SectionDef = {
     key: SectionKey
     title: string
     desc: string
-    action: string
     snippet: (project: Project) => string
 }
 
-const fieldClass = 'w-full rounded-sm border border-line bg-panel-raised px-3 py-2.5 type-body outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20'
-const proseFieldClass = fieldClass + ' font-serif'
+const fieldClass = 'w-full rounded-md border border-input bg-panel px-3 py-2.5 type-body outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20'
+const proseFieldClass = fieldClass + ' min-h-40 resize-y font-serif leading-relaxed'
 
 const previewText = (text: string) =>
     text.replace(/\r\n?/g, '\n').replace(/^#{1,6}\s+/gm, '').replace(/\s+/g, ' ').trim()
@@ -35,39 +34,38 @@ const SECTIONS: SectionDef[] = [
         key: 'basic',
         title: '故事基础',
         desc: '作品定位、题材、发布平台、目标篇幅与核心卖点。',
-        action: '编辑基础',
         snippet: project => project.premise || '尚未填写故事简介。',
     },
     {
         key: 'rules',
         title: '世界运行规则',
         desc: '天地结构、力量体系、经济资源、地理势力、历史约束与禁忌。',
-        action: '编辑规则',
         snippet: project => project.world_bible || '尚未填写世界观圣经。',
     },
     {
         key: 'outline',
         title: '全书 / 当前卷大纲',
         desc: '故事主线、阶段目标，以及卷与卷之间的升级关系。',
-        action: '编辑大纲',
         snippet: project => project.story_outline || '尚未填写故事大纲。',
     },
     {
         key: 'style',
         title: '文风档案',
         desc: '视角、叙事节奏、对话风格、描写密度与表达禁忌。',
-        action: '编辑文风',
         snippet: project => project.style_guide || '尚未填写文风规范。',
     },
 ]
 
 export default function WorldView(p: Props) {
-    const [openSection, setOpenSection] = useState<SectionKey | null>(null)
+    const [activeKey, setActiveKey] = useState<SectionKey>('basic')
     const set = (patch: Partial<Project>) => p.onEdit(patch)
-    const active = SECTIONS.find(section => section.key === openSection) || null
+    const active = SECTIONS.find(section => section.key === activeKey) || SECTIONS[0]
+    const activeIndex = SECTIONS.findIndex(section => section.key === active.key)
     const saving = p.busy === 'save-project'
+    const activeSnippet = active.snippet(p.project)
+    const activeFilled = !!activeSnippet && !activeSnippet.startsWith('尚未')
 
-    return <div className="mx-auto w-full max-w-[1700px] px-4 py-6 sm:px-6 lg:px-7">
+    return <div className="mx-auto w-full max-w-[1500px] px-4 py-6 sm:px-6 lg:px-7">
         <PageHeader eyebrow="WORLDBUILDING" title="世界观设定"
                     description="按世界运行规则组织设定，让 AI 在剧情需要时读取相关资料；也可以输入一个想法，让 AI 生成四类设定初稿。"
                     note={<div className="wb-scope-note">✦ 只把已确认的设定写入这里；AI 建议先作为草稿审核</div>}
@@ -81,119 +79,125 @@ export default function WorldView(p: Props) {
                         </Button>
                     </div>}/>
 
-        <div className="grid gap-3.5 md:grid-cols-2">
-            {SECTIONS.map(section => {
-                const rawSnippet = section.snippet(p.project)
-                const filled = !!rawSnippet && !rawSnippet.startsWith('尚未')
-                const snippet = filled ? previewText(rawSnippet) : rawSnippet
-                return <article key={section.key} className="wb-panel flex flex-col p-5">
-                    <h3 className="m-0 mb-2 font-serif type-heading">{section.title}</h3>
-                    <p className="m-0 type-caption text-muted-foreground">{section.desc}</p>
-                    <div className="mt-3 h-14 rounded-sm border border-line bg-panel-raised px-3 py-2">
-                        <p className="line-clamp-2 type-caption text-foreground/75">{snippet}</p>
-                    </div>
-                    <div className="mt-4 flex items-center justify-between gap-2">
-                        <Button variant="outline" size="sm" onClick={() => setOpenSection(section.key)}>
-                            {section.action}<ChevronRight size={14}/>
-                        </Button>
-                        <span className={`type-caption ${filled ? 'text-moss' : 'text-muted-foreground'}`}>
-                            {filled ? '已填写' : '待补充'}
+        <div className="grid items-start gap-4 lg:grid-cols-[248px_minmax(0,1fr)]">
+            {/* 左侧设定目录 */}
+            <nav aria-label="设定目录" className="wb-panel p-2 lg:sticky lg:top-20">
+                {SECTIONS.map((section, index) => {
+                    const raw = section.snippet(p.project)
+                    const filled = !!raw && !raw.startsWith('尚未')
+                    const isActive = section.key === active.key
+                    return <button key={section.key} type="button"
+                                   aria-current={isActive ? 'true' : undefined}
+                                   onClick={() => setActiveKey(section.key)}
+                                   className={cn('block w-full rounded-sm px-3 py-3 text-left transition-colors',
+                                       isActive
+                                           ? 'bg-primary/10 shadow-[inset_2px_0_0_var(--primary)]'
+                                           : 'hover:bg-primary/[0.05]')}>
+                        <span className="flex items-center justify-between gap-2">
+                            <strong className={cn('type-body', isActive ? 'text-primary' : 'font-medium')}>
+                                <span className="mr-1.5 font-serif type-caption text-muted-foreground">{String(index + 1).padStart(2, '0')}</span>
+                                {section.title}
+                            </strong>
+                            <span className={cn('shrink-0 type-caption', filled ? 'text-moss' : 'text-muted-foreground')}>
+                                {filled ? '已填写' : '待补充'}
+                            </span>
                         </span>
+                        <span aria-hidden className="mt-1 line-clamp-2 pl-6 type-caption text-muted-foreground">
+                            {filled ? previewText(raw) : section.desc}
+                        </span>
+                    </button>
+                })}
+            </nav>
+
+            {/* 右侧文档编辑区 */}
+            <section className="wb-panel">
+                <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
+                    <div className="min-w-0">
+                        <span className="wb-eyebrow">SECTION {String(activeIndex + 1).padStart(2, '0')} / {String(SECTIONS.length).padStart(2, '0')}</span>
+                        <h2 className="m-0 mt-0.5 font-serif type-title">{active.title}</h2>
+                        <p className="m-0 mt-1 type-caption text-muted-foreground">{active.desc}</p>
                     </div>
-                </article>
-            })}
-        </div>
+                    <span className={cn('rounded-full border px-2.5 py-1 type-caption',
+                        activeFilled ? 'border-moss/30 bg-moss/[0.08] text-moss' : 'border-line bg-panel-raised text-muted-foreground')}>
+                        {activeFilled ? '已填写' : '待补充'}
+                    </span>
+                </header>
 
-        <Dialog open={!!active} onOpenChange={open => { if (!open && !p.busy) setOpenSection(null) }}>
-            <DialogContent className="border-line bg-panel sm:max-w-3xl">
-                {active && <>
-                    <DialogHeader>
-                        <span className="wb-eyebrow">WORLDBUILDING</span>
-                        <DialogTitle className="font-serif type-title">{active.title}</DialogTitle>
-                    </DialogHeader>
-                    <p className="type-caption text-muted-foreground">{active.desc}</p>
-
-                    <div className="max-h-[62vh] space-y-3.5 overflow-y-auto pr-1">
-                        {active.key === 'basic' && <>
+                <div className="px-5 py-5 sm:px-6">
+                    {active.key === 'basic' && <div className="space-y-4">
+                        <div className="grid gap-4 sm:grid-cols-2">
                             <label className="flex flex-col gap-1.5">
                                 <span className="type-caption text-foreground/80">作品名称</span>
                                 <input value={p.project.title} onChange={e => set({title: e.target.value})} className={fieldClass}/>
                             </label>
-                            <div className="grid gap-3.5 sm:grid-cols-2">
-                                <label className="flex flex-col gap-1.5">
-                                    <span className="type-caption text-foreground/80">题材</span>
-                                    <input value={p.project.genre} onChange={e => set({genre: e.target.value})} className={fieldClass}/>
-                                </label>
-                                <label className="flex flex-col gap-1.5">
-                                    <span className="type-caption text-foreground/80">发布平台</span>
-                                    <input value={p.project.platform} onChange={e => set({platform: e.target.value})} className={fieldClass}/>
-                                </label>
-                            </div>
+                            <label className="flex flex-col gap-1.5">
+                                <span className="type-caption text-foreground/80">题材</span>
+                                <input value={p.project.genre} onChange={e => set({genre: e.target.value})} className={fieldClass}/>
+                            </label>
+                            <label className="flex flex-col gap-1.5">
+                                <span className="type-caption text-foreground/80">发布平台</span>
+                                <input value={p.project.platform} onChange={e => set({platform: e.target.value})} className={fieldClass}/>
+                            </label>
                             <label className="flex flex-col gap-1.5">
                                 <span className="type-caption text-foreground/80">目标字数（可选）</span>
                                 <input type="number" value={p.project.target_words}
                                        onChange={e => set({target_words: Number(e.target.value)})} className={fieldClass}/>
                             </label>
-                            <div className="flex gap-2 rounded-sm border border-line bg-panel-raised px-3 py-2 type-caption text-muted-foreground">
-                                <AlertCircle size={15} className="mt-px shrink-0"/>
-                                <span>目标字数只用于工作台的「目标完成度」统计，不影响 AI 生成，不确定就保持默认。</span>
-                            </div>
-                            <label className="flex flex-col gap-1.5">
-                                <span className="type-caption text-foreground/80">故事简介</span>
-                                <textarea rows={5} value={p.project.premise} onChange={e => set({premise: e.target.value})}
-                                          className={proseFieldClass}
-                                          placeholder="一句话卖点、主角处境、核心矛盾……"/>
-                            </label>
-                        </>}
-
-                        {active.key === 'rules' && <>
-                            <label className="flex flex-col gap-1.5">
-                                <span className="type-caption text-foreground/80">世界观圣经</span>
-                                <textarea rows={16} value={p.project.world_bible} onChange={e => set({world_bible: e.target.value})}
-                                          className={proseFieldClass}
-                                          placeholder={'例如：\n## 世界结构\n## 力量/修炼体系\n## 货币与经济\n## 地理与势力\n## 历史与重要事件\n## 禁止违反的规则'}/>
-                            </label>
-                            <div className="flex gap-2 rounded-sm border border-line bg-panel-raised px-3 py-2 type-caption text-muted-foreground">
-                                <AlertCircle size={15} className="mt-px shrink-0"/>
-                                <span>只把已确认的设定写入这里；AI 建议先作为草稿审核。</span>
-                            </div>
-                        </>}
-
-                        {active.key === 'outline' && (
-                            <label className="flex flex-col gap-1.5">
-                                <span className="type-caption text-foreground/80">全书 / 当前卷大纲</span>
-                                <textarea rows={14} value={p.project.story_outline} onChange={e => set({story_outline: e.target.value})}
-                                          className={proseFieldClass}
-                                          placeholder="故事主线、阶段目标、卷与卷之间的升级关系……"/>
-                            </label>
-                        )}
-
-                        {active.key === 'style' && (
-                            <label className="flex flex-col gap-1.5">
-                                <span className="type-caption text-foreground/80">文风与叙事规范</span>
-                                <textarea rows={12} value={p.project.style_guide} onChange={e => set({style_guide: e.target.value})}
-                                          className={proseFieldClass}
-                                          placeholder={'视角：第三人称有限视角\n叙事节奏：长短句结合\n对话：人物声音有区分\n描写密度：适中\n幽默：自然融入人物互动\n禁忌：避免套路化总结、重复解释……'}/>
-                            </label>
-                        )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3.5">
-                        <small className="type-caption text-muted-foreground">
-                            {p.worldDirty ? '修改会暂存在当前页面，点击「保存设定」后写入本地。' : '当前设定已保存。'}
-                        </small>
-                        <div className="flex gap-2">
-                            <Button variant="outline" size="sm" disabled={!!p.busy} onClick={() => setOpenSection(null)}>
-                                关闭
-                            </Button>
-                            <Button size="sm" disabled={!!p.busy} onClick={p.onSave}>
-                                {saving ? <LoaderCircle className="animate-spin" size={14}/> : <Check size={14}/>}
-                                保存设定
-                            </Button>
                         </div>
-                    </div>
-                </>}
-            </DialogContent>
-        </Dialog>
+                        <div className="flex gap-2 rounded-md border border-line bg-panel-raised px-3 py-2 type-caption text-muted-foreground">
+                            <AlertCircle size={15} className="mt-px shrink-0"/>
+                            <span>目标字数只用于工作台的「目标完成度」统计，不影响 AI 生成，不确定就保持默认。</span>
+                        </div>
+                        <label className="flex flex-col gap-1.5">
+                            <span className="type-caption text-foreground/80">故事简介</span>
+                            <textarea rows={7} value={p.project.premise} onChange={e => set({premise: e.target.value})}
+                                      className={proseFieldClass}
+                                      placeholder="一句话卖点、主角处境、核心矛盾……"/>
+                        </label>
+                    </div>}
+
+                    {active.key === 'rules' && <div className="space-y-4">
+                        <label className="flex flex-col gap-1.5">
+                            <span className="type-caption text-foreground/80">世界观圣经</span>
+                            <textarea rows={18} value={p.project.world_bible} onChange={e => set({world_bible: e.target.value})}
+                                      className={proseFieldClass}
+                                      placeholder={'例如：\n## 世界结构\n## 力量/修炼体系\n## 货币与经济\n## 地理与势力\n## 历史与重要事件\n## 禁止违反的规则'}/>
+                        </label>
+                        <div className="flex gap-2 rounded-md border border-line bg-panel-raised px-3 py-2 type-caption text-muted-foreground">
+                            <AlertCircle size={15} className="mt-px shrink-0"/>
+                            <span>只把已确认的设定写入这里；AI 建议先作为草稿审核。</span>
+                        </div>
+                    </div>}
+
+                    {active.key === 'outline' && (
+                        <label className="flex flex-col gap-1.5">
+                            <span className="type-caption text-foreground/80">全书 / 当前卷大纲</span>
+                            <textarea rows={16} value={p.project.story_outline} onChange={e => set({story_outline: e.target.value})}
+                                      className={proseFieldClass}
+                                      placeholder="故事主线、阶段目标、卷与卷之间的升级关系……"/>
+                        </label>
+                    )}
+
+                    {active.key === 'style' && (
+                        <label className="flex flex-col gap-1.5">
+                            <span className="type-caption text-foreground/80">文风与叙事规范</span>
+                            <textarea rows={14} value={p.project.style_guide} onChange={e => set({style_guide: e.target.value})}
+                                      className={proseFieldClass}
+                                      placeholder={'视角：第三人称有限视角\n叙事节奏：长短句结合\n对话：人物声音有区分\n描写密度：适中\n幽默：自然融入人物互动\n禁忌：避免套路化总结、重复解释……'}/>
+                        </label>
+                    )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-panel-raised/40 px-5 py-3.5 sm:px-6">
+                    <small className="type-caption text-muted-foreground">
+                        {p.worldDirty ? '修改会暂存在当前页面，点击「保存设定」后写入本地。' : '当前设定已保存。'}
+                    </small>
+                    <Button size="sm" disabled={!!p.busy} onClick={p.onSave}>
+                        {saving ? <LoaderCircle className="animate-spin" size={14}/> : <Check size={14}/>}
+                        保存设定
+                    </Button>
+                </div>
+            </section>
+        </div>
     </div>
 }

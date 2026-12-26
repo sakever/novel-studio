@@ -1,11 +1,12 @@
 import {useEffect, useMemo, useState} from 'react'
 import type {FormEvent} from 'react'
-import {AlertCircle, LoaderCircle, Pencil, Plus, Search, Trash2} from 'lucide-react'
+import {AlertCircle, Library, LoaderCircle, Pencil, Plus, Search, Trash2} from 'lucide-react'
 import {
     AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
     AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import {Button} from '@/components/ui/button'
+import {Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle} from '@/components/ui/empty'
 import {Dialog, DialogContent, DialogHeader, DialogTitle} from '@/components/ui/dialog'
 import PageHeader from '@/components/composed/PageHeader'
 import MarkdownContent from '@/components/ui/markdown-content'
@@ -13,7 +14,7 @@ import {api} from '@/lib/api'
 import {cn} from '@/lib/utils'
 import type {Methodology} from '@/lib/types'
 
-const fieldClass = 'w-full rounded-sm border border-input bg-panel px-3 py-2.5 type-body outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20'
+const fieldClass = 'w-full rounded-md border border-input bg-panel px-3 py-2.5 type-body outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20'
 const fieldLabel = 'type-caption text-foreground/80'
 
 type Draft = {
@@ -257,22 +258,27 @@ export default function MethodologyLibrary() {
                     </div>
                     <div className="flex max-h-[330px] flex-1 flex-col gap-1 overflow-y-auto p-1.5 xl:max-h-[690px]">
                         {filtered.length === 0 && (
-                            <div className="px-4 py-8 text-center type-caption text-muted-foreground">
-                                {items.length === 0 ? '暂无方法包，点击右上角「新建方法」开始。' : '没有匹配的方法，换个关键词试试。'}
-                            </div>
+                            <Empty className="border-0 py-8 md:py-8">
+                                <EmptyHeader>
+                                    <EmptyTitle className="type-heading">{items.length === 0 ? '暂无方法包' : '没有匹配的方法'}</EmptyTitle>
+                                    <EmptyDescription>
+                                        {items.length === 0 ? '点击右上角「新建方法」开始创建。' : '换个关键词试试。'}
+                                    </EmptyDescription>
+                                </EmptyHeader>
+                            </Empty>
                         )}
                         {filtered.map(item => {
                             const active = selected?.id === item.id
                             return <button key={item.id} type="button" onClick={() => select(item.id)}
                                            className={cn('grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-sm border px-3 py-3 text-left transition-colors',
                                                active
-                                                   ? 'border-primary/25 bg-primary/15'
-                                                   : 'border-transparent hover:bg-white/[0.035]')}>
+                                                   ? 'border-primary/25 bg-primary/10'
+                                                   : 'border-transparent hover:bg-primary/[0.05]')}>
                                 <span className="min-w-0">
                                     <b className="block type-body font-semibold">{item.title}</b>
                                     <p className="mt-1 line-clamp-2 type-caption text-muted-foreground">{item.summary || '尚未填写说明'}</p>
                                     <span className="mt-2 flex items-center gap-2">
-                                        <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 type-caption text-primary/90">{item.category}</span>
+                                        <span className="rounded-full border border-primary/20 bg-primary/[0.08] px-2 py-0.5 type-caption text-primary">{item.category}</span>
                                         <span className={cn('inline-flex items-center gap-1.5 type-caption',
                                             item.enabled ? 'text-moss' : 'text-muted-foreground')}>
                                             <i className={cn('size-1.5 rounded-full', item.enabled ? 'bg-moss' : 'bg-muted-foreground/60')}/>
@@ -288,9 +294,19 @@ export default function MethodologyLibrary() {
 
                 <section className="wb-panel flex flex-col">
                     {!selected ? (
-                        <div className="flex flex-1 items-center justify-center px-6 py-16 type-body text-muted-foreground">
-                            {items.length === 0 ? '暂无方法，创建第一条写作方法后在这里查看详情。' : '没有可展示的方法。'}
-                        </div>
+                        <Empty className="border-0">
+                            <EmptyHeader>
+                                <EmptyMedia variant="icon"><Library size={20}/></EmptyMedia>
+                                <EmptyTitle className="type-heading">{items.length === 0 ? '暂无方法' : '没有可展示的方法'}</EmptyTitle>
+                                <EmptyDescription>
+                                    {items.length === 0 ? '创建第一条写作方法后，在这里查看详情。' : '调整搜索词或新建一条方法。'}
+                                </EmptyDescription>
+                            </EmptyHeader>
+                            {items.length === 0 &&
+                                <EmptyContent>
+                                    <Button size="sm" onClick={() => { setCreating(true); setCreateError('') }}><Plus size={14}/>新建方法</Button>
+                                </EmptyContent>}
+                        </Empty>
                     ) : <>
                         <div className="border-b border-line px-5 pb-4 pt-5 sm:px-6">
                             <div className="flex flex-wrap items-start justify-between gap-4">

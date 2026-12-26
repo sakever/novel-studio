@@ -6,7 +6,7 @@ export const metadata: Metadata = {
     description: '本地优先的长篇小说创作、设定管理与剧情记忆工作台。',
 }
 
-export const viewport: Viewport = {themeColor: '#0c0e18', colorScheme: 'dark'}
+export const viewport: Viewport = {themeColor: '#0b0c0e', colorScheme: 'dark'}
 
 export default function RootLayout({children}: Readonly<{ children: React.ReactNode }>) {
     return <html lang="zh-CN" suppressHydrationWarning>

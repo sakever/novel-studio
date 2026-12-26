@@ -54,8 +54,8 @@ export default function Sidebar(p: Props) {
         return title ? `第 ${c.number} 章 · ${title}` : `第 ${c.number} 章`
     }
     return <div className="flex h-full w-full shrink-0 flex-col border-r border-line bg-panel type-body lg:w-[248px]">
-        <div className="flex h-[72px] shrink-0 items-center gap-3 border-b border-line/60 px-5">
-            <div className="grid size-9 place-items-center rounded-md bg-gradient-to-br from-primary to-primary/70 text-primary-foreground shadow-lg shadow-primary/25">
+        <div className="flex h-[72px] shrink-0 items-center gap-3 border-b border-line/70 px-5">
+            <div className="wb-seal size-9">
                 <BookOpen size={17}/>
             </div>
             <div>
@@ -70,7 +70,7 @@ export default function Sidebar(p: Props) {
                 <DropdownMenuTrigger asChild>
                     <Button variant="outline" className="mt-2 h-auto w-full justify-start gap-2.5 rounded-sm border-line bg-panel-raised px-2.5 py-2.5 text-left"
                             aria-label="切换小说项目">
-                        <span className="grid size-8 shrink-0 place-items-center rounded-sm bg-gradient-to-br from-primary/45 to-primary/15 font-serif type-caption font-semibold text-primary-foreground">
+                        <span className="wb-seal size-8 type-caption font-semibold">
                             {p.project?.title?.slice(0, 1) || '＋'}
                         </span>
                         <span className="min-w-0 flex-1">
@@ -91,7 +91,7 @@ export default function Sidebar(p: Props) {
                         <DropdownMenuItem key={item.id} onClick={() => item.id !== p.project?.id && p.onSelectProject(item.id)}
                                          aria-selected={item.id === p.project?.id}
                                          className={cn(item.id === p.project?.id && 'bg-accent')}>
-                            <span className="grid size-5 shrink-0 place-items-center rounded-xs bg-primary/15 font-serif type-caption text-primary">
+                            <span className="grid size-5 shrink-0 place-items-center rounded-xs bg-primary/10 font-serif type-caption text-primary">
                                 {item.title.slice(0, 1)}
                             </span>
                             <span className="flex-1 truncate">{item.title}</span>
@@ -120,8 +120,8 @@ export default function Sidebar(p: Props) {
                             aria-current={p.view === key ? 'page' : undefined}
                             className={cn('flex items-center gap-2.5 rounded-sm px-2.5 py-2.5 text-left type-body transition-colors',
                                 p.view === key
-                                    ? 'bg-primary/15 text-primary shadow-[inset_2px_0_0_var(--primary)]'
-                                    : 'text-foreground/70 hover:bg-white/[0.045] hover:text-foreground')}
+                                    ? 'bg-primary/10 font-medium text-primary shadow-[inset_2px_0_0_var(--primary)]'
+                                    : 'text-foreground/75 hover:bg-primary/[0.06] hover:text-foreground')}
                             onClick={() => p.onView(key)}>
                         <Icon size={16} className={p.view === key ? 'text-primary' : 'text-muted-foreground'}/>
                         <span className="flex-1">{label}</span>
@@ -153,10 +153,10 @@ export default function Sidebar(p: Props) {
                     <button key={c.id} type="button" aria-current={p.chapterId === c.id ? 'page' : undefined}
                             className={cn('flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2 text-left type-caption transition-colors',
                                 p.chapterId === c.id
-                                    ? 'bg-primary/15 text-foreground'
-                                    : 'text-foreground/70 hover:bg-white/[0.045] hover:text-foreground')}
+                                    ? 'bg-primary/10 text-foreground'
+                                    : 'text-foreground/70 hover:bg-primary/[0.06] hover:text-foreground')}
                             onClick={() => p.onChooseChapter(c)}>
-                        <span className="font-mono type-caption text-muted-foreground">{String(c.number).padStart(2, '0')}</span>
+                        <span className="font-serif type-caption text-muted-foreground">{String(c.number).padStart(2, '0')}</span>
                         <span className="flex-1 truncate">{chapterLabel(c)}</span>
                         <i className={cn('size-1.5 shrink-0 rounded-full', statusDot[c.status] || 'bg-muted-foreground')}/>
                     </button>

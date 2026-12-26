@@ -60,9 +60,11 @@ export default function PreviewPanel(p: Props) {
         </AlertDialog>
     )
     return <section aria-label="生成预览"
-                   className="border-b border-amber/25 bg-amber/[0.04] px-5 py-4">
+                   className="border-b border-amber/30 bg-amber/[0.06] px-5 py-4">
         <div className="mx-auto max-w-[46em] space-y-3">
-            <h3 role="status" className="font-serif type-body font-medium text-amber">{preview.label}</h3>
+            <h3 role="status" className="flex items-center gap-1.5 font-serif type-body font-medium text-amber">
+                <span className="size-1.5 rounded-full bg-amber"/>{preview.label}
+            </h3>
             {preview.outline ? (
                 <fieldset disabled={!!p.busy}>
                     <OutlineFields outline={preview.outline}
@@ -70,7 +72,7 @@ export default function PreviewPanel(p: Props) {
                 </fieldset>
             ) : (
                 <textarea aria-label="正文预览"
-                          className="min-h-60 w-full resize-y rounded-md border border-line bg-panel-raised px-3 py-2.5 font-serif type-reading focus-visible:outline-2 focus-visible:outline-ring"
+                          className="min-h-60 w-full resize-y rounded-md border border-line bg-panel px-3.5 py-3 font-serif type-reading focus-visible:outline-2 focus-visible:outline-ring"
                           value={preview.text}
                           readOnly={streaming || !preview.revision}
                           onChange={e => p.onPreview({...preview, text: e.target.value})}/>

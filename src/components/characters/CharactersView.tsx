@@ -1,6 +1,7 @@
 import {useMemo, useState} from 'react'
-import {Pencil, Plus, Search, WandSparkles} from 'lucide-react'
+import {Pencil, Plus, Search, Users, WandSparkles} from 'lucide-react'
 import {Button} from '@/components/ui/button'
+import {Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle} from '@/components/ui/empty'
 import PageHeader from '@/components/composed/PageHeader'
 import MarkdownContent from '@/components/ui/markdown-content'
 import {cn} from '@/lib/utils'
@@ -192,8 +193,8 @@ export default function CharactersView(p: Props) {
                         const active = category === key
                         return <button key={key} type="button" onClick={() => setCategory(key)}
                                        aria-pressed={active}
-                                       className={cn('flex shrink-0 items-center justify-between gap-3 rounded-lg px-2.5 py-2.5 text-left type-caption transition-colors',
-                                           active ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:bg-primary/10 hover:text-foreground')}>
+                                       className={cn('flex shrink-0 items-center justify-between gap-3 rounded-sm px-2.5 py-2.5 text-left type-caption transition-colors',
+                                           active ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:bg-primary/[0.06] hover:text-foreground')}>
                             <span>{CATEGORY_LABEL[key]}</span>
                             <span className="type-caption opacity-70">{countOf(key)}</span>
                         </button>
@@ -218,7 +219,7 @@ export default function CharactersView(p: Props) {
                         const active = selected?.key === record.key
                         return <button key={record.key} type="button" onClick={() => setSelectedKey(record.key)}
                                        className={cn('block w-full border-b border-line/60 px-3.5 py-3 text-left transition-colors',
-                                           active ? 'bg-primary/15' : 'hover:bg-primary/10')}>
+                                           active ? 'bg-primary/10' : 'hover:bg-primary/[0.06]')}>
                             <b className="block truncate type-caption font-semibold">{record.name}</b>
                             <small className="mt-1 block truncate type-caption text-muted-foreground">
                                 {record.typeLabel} · {record.statusLabel}
@@ -230,13 +231,25 @@ export default function CharactersView(p: Props) {
 
             <section className="wb-panel flex flex-col">
                 {!selected ? (
-                    <div className="flex flex-1 items-center justify-center px-6 py-16 text-center type-body text-muted-foreground">
-                        {records.length === 0 ? '选择或新建一份档案，在这里查看身份、状态与时间线。' : '没有可展示的档案。'}
-                    </div>
+                    <Empty className="border-0">
+                        <EmptyHeader>
+                            <EmptyMedia variant="icon"><Users size={20}/></EmptyMedia>
+                            <EmptyTitle className="type-heading">{records.length === 0 ? '还没有档案' : '没有可展示的档案'}</EmptyTitle>
+                            <EmptyDescription>
+                                {records.length === 0
+                                    ? '创建人物或实体，或在章节记忆提案审核后纳入。'
+                                    : '选择左侧列表中的一份档案，或调整分类与搜索词。'}
+                            </EmptyDescription>
+                        </EmptyHeader>
+                        {records.length === 0 &&
+                            <EmptyContent>
+                                <Button size="sm" onClick={() => p.onEditCharacter()}><Plus size={14}/>新增人物</Button>
+                            </EmptyContent>}
+                    </Empty>
                 ) : (
                     <div className="p-5 sm:p-6">
                         <div className="flex flex-wrap items-center gap-3.5 border-b border-line pb-5">
-                            <div className="grid size-14 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-primary/50 to-primary/15 font-serif type-title text-foreground">
+                            <div className="wb-seal size-14 type-title">
                                 {selected.name.slice(0, 1)}
                             </div>
                             <div className="min-w-0 flex-1">

@@ -1,13 +1,14 @@
 import {useMemo, useState} from 'react'
 import {Check, Pencil, Trash2, X} from 'lucide-react'
 import {Button} from '@/components/ui/button'
+import {Empty, EmptyDescription, EmptyHeader, EmptyTitle} from '@/components/ui/empty'
 import PageHeader from '@/components/composed/PageHeader'
 import {cn, formatDateTime} from '@/lib/utils'
 import type {Memory} from '@/lib/types'
 
-const fieldClass = 'w-full rounded-sm border border-line bg-panel px-2.5 py-2 type-body outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20'
-const cardClass = 'rounded-sm border border-line bg-panel-raised/40 px-4 py-3 type-body'
-const chipClass = 'inline-block rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 type-caption text-primary/90'
+const fieldClass = 'w-full rounded-md border border-input bg-panel px-2.5 py-2 type-body outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20'
+const cardClass = 'rounded-md border border-line bg-panel-raised/50 px-4 py-3 type-body'
+const chipClass = 'inline-block rounded-full border border-primary/20 bg-primary/[0.08] px-2 py-0.5 type-caption text-primary'
 
 const EVENT_TYPE_LABEL: Record<string, string> = {
     story_event: '故事事件',
@@ -30,8 +31,13 @@ const FORESHADOW_STATUS_LABEL: Record<string, string> = {
     abandoned: '已废弃',
 }
 
-const Empty = ({children}: { children: React.ReactNode }) =>
-    <div className="rounded-sm border border-dashed border-line px-4 py-5 type-body text-muted-foreground">{children}</div>
+const EmptyState = ({text}: { text: string }) =>
+    <Empty className="border-0 py-10 md:py-10">
+        <EmptyHeader>
+            <EmptyTitle className="type-heading">暂无记录</EmptyTitle>
+            <EmptyDescription>{text}</EmptyDescription>
+        </EmptyHeader>
+    </Empty>
 
 function CardActions({onEdit, onDelete, editing}: { onEdit: () => void; onDelete: () => void; editing: boolean }) {
     const [confirming, setConfirming] = useState(false)
@@ -270,7 +276,7 @@ export default function MemoryView(p: Props) {
                             <button key={key} type="button" role="tab" aria-selected={tab === key}
                                     className={cn('relative h-12 shrink-0 px-2 type-caption font-medium transition-colors sm:px-2.5',
                                         tab === key
-                                            ? 'text-foreground after:absolute after:inset-x-1.5 after:bottom-0 after:h-[3px] after:rounded-full after:bg-primary'
+                                            ? 'text-primary after:absolute after:inset-x-1.5 after:bottom-0 after:h-[3px] after:rounded-full after:bg-primary'
                                             : 'text-muted-foreground hover:text-foreground')}
                                     onClick={() => setTab(key)}>
                                 {label}
@@ -281,7 +287,7 @@ export default function MemoryView(p: Props) {
 
                     <div className="p-4 sm:p-5">
                         {tab === 'events' && (
-                            events.length === 0 ? <Empty>暂无已确认事件。</Empty> : (
+                            events.length === 0 ? <EmptyState text="暂无已确认事件。完成章节并从工作台提取记忆、由你批准后会出现在这里。"/> : (
                                 <div>
                                     {events.slice(0, 30).map(e => (
                                         <EventRow key={e.id} e={e}
@@ -293,7 +299,7 @@ export default function MemoryView(p: Props) {
                             )
                         )}
                         {tab === 'summaries' && (
-                            summaries.length === 0 ? <Empty>尚无已批准摘要。</Empty> : (
+                            summaries.length === 0 ? <EmptyState text="尚无已批准摘要。批准章节记忆提案后会生成逐章摘要。"/> : (
                                 <div className="space-y-2.5">
                                     {summaries.map(s => (
                                         <SummaryCard key={s.id} s={s}
@@ -303,7 +309,7 @@ export default function MemoryView(p: Props) {
                             )
                         )}
                         {tab === 'foreshadowings' && (
-                            foreshadowings.length === 0 ? <Empty>暂无伏笔记录。</Empty> : (
+                            foreshadowings.length === 0 ? <EmptyState text="暂无伏笔记录，可在提取并批准章节记忆后自动纳入。"/> : (
                                 <div className="space-y-2.5">
                                     {foreshadowings.map(f => (
                                         <ForeshadowCard key={f.id} f={f}
@@ -314,7 +320,7 @@ export default function MemoryView(p: Props) {
                             )
                         )}
                         {tab === 'knowledge' && (
-                            knowledge.length === 0 ? <Empty>暂无人物知识记录。</Empty> : (
+                            knowledge.length === 0 ? <EmptyState text="暂无人物知识记录，用于区分「读者知道」与「角色知道」。"/> : (
                                 <div className="space-y-2.5">
                                     {knowledge.slice(0, 40).map((k, i) => (
                                         <KnowledgeCard key={k.id || i} k={k}

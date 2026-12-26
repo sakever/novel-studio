@@ -3,41 +3,41 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* 深空工作台 — 唯一允许出现裸色值的地方 */
+/* 石墨青黛书写台 — 唯一允许出现裸色值的地方 */
 :root {
-    --background: #0c0e18;
-    --foreground: #eef0fb;
+    --background: #0b0c0e;
+    --foreground: #e7e8ea;
 
-    --panel: #191d2e;
-    --panel-raised: #20253a;
+    --panel: #141518;
+    --panel-raised: #1c1e22;
 
-    --muted: #262c43;
-    --muted-foreground: #9ba2bb;
+    --muted: #25272c;
+    --muted-foreground: #979ba3;
 
-    --border: #2b3149;
-    --input: #303650;
-    --ring: #a397ff;
+    --border: #2c2e34;
+    --input: #3a3d44;
+    --ring: #6aa0b8;
 
-    --amber: #e9b86b;
-    --amber-deep: #d9a04a;
-    --amber-foreground: #241a08;
-    --moss: #55c6a2;
-    --danger: #ef858d;
+    --amber: #cfa35c;
+    --amber-deep: #a9823f;
+    --amber-foreground: #1a1306;
+    --moss: #80bf8f;
+    --danger: #dd7d7d;
 
-    --primary: #8978ff;
-    --primary-foreground: #ffffff;
-    --secondary: #20253a;
-    --secondary-foreground: #eef0fb;
-    --accent: #242943;
-    --accent-foreground: #eef0fb;
-    --destructive: #ef858d;
-    --destructive-foreground: #1c0f11;
-    --card: #191d2e;
-    --card-foreground: #eef0fb;
-    --popover: #20253a;
-    --popover-foreground: #eef0fb;
+    --primary: #6aa0b8;
+    --primary-foreground: #081216;
+    --secondary: #1c1e22;
+    --secondary-foreground: #e7e8ea;
+    --accent: #25272c;
+    --accent-foreground: #e7e8ea;
+    --destructive: #dd7d7d;
+    --destructive-foreground: #1a0808;
+    --card: #141518;
+    --card-foreground: #e7e8ea;
+    --popover: #1a1c20;
+    --popover-foreground: #e7e8ea;
 
-    --radius: 0.75rem;
+    --radius: 0.625rem;
 
     /* 字阶 token：业务组件只使用 type-* 工具类，不直接写 text-[Npx] */
     --type-display-size: 24px;
@@ -102,14 +102,14 @@
     --color-popover-foreground: var(--popover-foreground);
 
     --font-sans: "Segoe UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
-    --font-serif: "Noto Serif SC", "Source Han Serif SC", "SimSun", serif;
+    --font-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
 
     --radius-xs: 0.25rem;
     --radius-sm: calc(var(--radius) - 2px);
     --radius-md: var(--radius);
     --radius-lg: calc(var(--radius) + 2px);
 
-    --shadow-panel: 0 16px 44px rgb(0 0 0 / 0.24);
+    --shadow-panel: 0 1px 2px rgb(0 0 0 / 0.35), 0 12px 30px rgb(0 0 0 / 0.35);
 }
 
 @utility type-display {
@@ -171,17 +171,18 @@
     }
 
     ::selection {
-        background: color-mix(in oklab, var(--primary) 35%, transparent);
+        background: color-mix(in oklab, var(--primary) 22%, transparent);
     }
 }
 
-/* 知识工作台：面板、文档分节与时间线（对齐 knowledge-workspace 交互稿） */
+/* 石墨青黛书写台：暗色面板、文档分节与时间线 */
 .wb-panel {
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     overflow: hidden;
     min-width: 0;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
 }
 
 .wb-eyebrow {
@@ -200,11 +201,23 @@
     margin-top: 10px;
     padding: 5px 9px;
     border-radius: 999px;
-    border: 1px solid color-mix(in oklab, var(--primary) 20%, transparent);
-    background: color-mix(in oklab, var(--primary) 9%, transparent);
-    color: color-mix(in oklab, var(--primary) 45%, var(--foreground));
+    border: 1px solid color-mix(in oklab, var(--primary) 22%, transparent);
+    background: color-mix(in oklab, var(--primary) 7%, transparent);
+    color: color-mix(in oklab, var(--primary) 72%, var(--foreground));
     font-size: var(--type-caption-size);
     line-height: var(--type-caption-line);
+}
+
+/* 印章式方形头像/标记（朱砂底） */
+.wb-seal {
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    border-radius: var(--radius-sm);
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font-family: var(--font-serif);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.14);
 }
 
 .doc-section {
@@ -216,6 +229,7 @@
     align-items: center;
     gap: 8px;
     margin: 0 0 10px;
+    font-family: var(--font-serif);
     font-size: var(--type-heading-size);
     line-height: var(--type-heading-line);
     font-weight: var(--type-heading-weight);
@@ -225,14 +239,14 @@
     content: "";
     width: 3px;
     height: 15px;
-    border-radius: 3px;
+    border-radius: 2px;
     background: var(--primary);
     flex-shrink: 0;
 }
 
 .doc-section p {
     margin: 0 0 8px;
-    color: color-mix(in oklab, var(--foreground) 86%, transparent);
+    color: color-mix(in oklab, var(--foreground) 88%, transparent);
     font-size: var(--type-body-size);
     line-height: 1.9;
     white-space: pre-wrap;
@@ -242,7 +256,7 @@
 .doc-section ol {
     margin: 7px 0;
     padding-left: 19px;
-    color: color-mix(in oklab, var(--foreground) 86%, transparent);
+    color: color-mix(in oklab, var(--foreground) 88%, transparent);
     font-size: var(--type-body-size);
     line-height: 1.9;
 }
@@ -269,17 +283,17 @@
 }
 
 .wb-callout {
-    border: 1px solid color-mix(in oklab, var(--primary) 20%, transparent);
-    background: color-mix(in oklab, var(--primary) 8%, transparent);
+    border: 1px solid color-mix(in oklab, var(--primary) 22%, transparent);
+    background: color-mix(in oklab, var(--primary) 6%, var(--panel));
     border-radius: var(--radius-sm);
     padding: 13px 15px;
-    color: color-mix(in oklab, var(--primary) 28%, var(--foreground));
+    color: color-mix(in oklab, var(--primary) 58%, var(--foreground));
     font-size: var(--type-caption-size);
     line-height: var(--type-caption-line);
 }
 
 .wb-timeline {
-    border-left: 1px solid color-mix(in oklab, var(--foreground) 18%, transparent);
+    border-left: 1px solid color-mix(in oklab, var(--foreground) 14%, transparent);
     margin: 13px 0 0 5px;
     padding-left: 16px;
 }
@@ -305,18 +319,7 @@
     box-shadow: 0 0 0 4px var(--panel);
 }
 
-/* 章节工作台 hero 头区渐变背景（效果图风格） */
-.hero-banner {
-    background-image: radial-gradient(ellipse at 85% 20%, color-mix(in oklab, var(--primary) 22%, transparent), transparent 60%),
-    linear-gradient(90deg, color-mix(in oklab, var(--panel) 96%, transparent) 0%, color-mix(in oklab, var(--secondary) 74%, transparent) 38%, color-mix(in oklab, var(--secondary) 18%, transparent) 100%);
-}
-
-/* 创作助手卡片的角落辉光 */
-.ai-rail-glow {
-    background-image: radial-gradient(ellipse at 100% 100%, color-mix(in oklab, var(--primary) 22%, transparent), transparent 45%);
-}
-
-/* 自定义滚动条，贴合深空工作台（正文长文滚动时不再露出系统默认滚动条） */
+/* 自定义滚动条，贴合石墨青黛书写台 */
 * {
     scrollbar-width: thin;
     scrollbar-color: color-mix(in oklab, var(--muted-foreground) 32%, transparent) transparent;
@@ -329,13 +332,13 @@
     background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-    background: color-mix(in oklab, var(--muted-foreground) 28%, transparent);
+    background: color-mix(in oklab, var(--muted-foreground) 26%, transparent);
     border-radius: 999px;
     border: 2px solid transparent;
     background-clip: padding-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-    background: color-mix(in oklab, var(--muted-foreground) 50%, transparent);
+    background: color-mix(in oklab, var(--muted-foreground) 46%, transparent);
     background-clip: padding-box;
 }
 ::-webkit-scrollbar-corner {

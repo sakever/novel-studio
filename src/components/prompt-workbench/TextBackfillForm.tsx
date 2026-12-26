@@ -1,93 +1,68 @@
-import {useEffect, useMemo, useState} from 'react'
+import {useEffect, useState} from 'react'
 import {ClipboardPaste, FileText} from 'lucide-react'
 import {api, isConflict} from '@/lib/api'
 import {flash} from '@/lib/toast'
 import {Button} from '@/components/ui/button'
-import type {Chapter} from '@/lib/types'
-import type {MaterialNode, PromptTemplate} from '@/lib/prompt-workbench/types'
-import {DEFAULT_MATERIAL_KINDS} from '@/lib/prompt-workbench/types'
-import {getNodePath, getPreorder} from '@/lib/prompt-workbench/selection'
+import type {Chapter, Project} from '@/lib/types'
+import type {PromptTemplate} from '@/lib/prompt-workbench/types'
 import {chapterDisplayName} from '@/lib/prompt-workbench/display'
 import {cn} from '@/lib/utils'
 import {fieldClass, helperClass, labelClass, selectClass, textareaClass} from './ui'
 
-type TargetMode = 'none' | 'chapter_body_append' | 'chapter_body_replace' | 'chapter_outline_replace' | 'node_replace' | 'node_append' | 'new_node'
-
-const ROOT_VALUE = '__root__'
+type TargetMode = 'none' | 'chapter_body_append' | 'chapter_body_replace' | 'chapter_outline_replace' | 'new_world_setting' | 'new_methodology'
 
 const TARGET_OPTIONS: Array<[TargetMode, string]> = [
     ['none', '不写入（只查看 / 复制）'],
     ['chapter_body_append', '追加到当前章节正文'],
     ['chapter_body_replace', '替换当前章节正文'],
     ['chapter_outline_replace', '替换当前章节章纲'],
-    ['node_replace', '替换指定素材节点内容'],
-    ['node_append', '追加到指定素材节点内容'],
-    ['new_node', '保存为新素材节点'],
+    ['new_world_setting', '追加到世界观设定（新建小节）'],
+    ['new_methodology', '保存为写作方法库条目'],
 ]
+
+const VALID_MODES = new Set<TargetMode>(TARGET_OPTIONS.map(([mode]) => mode))
 
 type Props = {
     projectId: string
+    project: Project
     template: PromptTemplate
     chapter: Chapter | null
-    nodes: MaterialNode[]
     dirty: boolean
     appBusy?: string
     onSaveChapter: (updates?: Partial<Chapter>) => Promise<Chapter | null | undefined>
-    onRefreshMaterials: () => Promise<void>
-    onNodeCreated?: (node: MaterialNode) => void
+    onRefreshSources: () => Promise<void>
+    onHighlight?: (nodeIds: string[]) => void
     onOpenDocument: () => void
 }
 
-/** 文本回填：粘贴 AI 输出，预览写前/写后，再确认写入章节或素材节点。 */
+/** 文本回填：写入当前章节，或追加到世界观设定 / 写作方法库等现有数据来源。 */
 export default function TextBackfillForm(p: Props) {
-    const {projectId, template, chapter, nodes, dirty} = p
+    const {projectId, project, template, chapter, dirty} = p
     const [rawOutput, setRawOutput] = useState('')
     const [targetMode, setTargetMode] = useState<TargetMode>('none')
-    const [targetNodeId, setTargetNodeId] = useState('')
-    const [parentValue, setParentValue] = useState(ROOT_VALUE)
-    const [newKind, setNewKind] = useState('其他')
-    const [newTitle, setNewTitle] = useState(template.name)
+    const [title, setTitle] = useState(template.name)
     const [appliedKey, setAppliedKey] = useState('')
     const [localBusy, setLocalBusy] = useState('')
     const [error, setError] = useState('')
 
     useEffect(() => {
-        const fallback = template.default_backfill
-        const initial: TargetMode = fallback.mode === 'node_content_replace'
-            ? 'node_replace'
-            : fallback.mode === 'none' || fallback.mode === 'chapter_body_append' || fallback.mode === 'chapter_body_replace'
-                || fallback.mode === 'chapter_outline_replace' || fallback.mode === 'new_node'
-                ? fallback.mode
-                : 'none'
+        const mode = template.default_backfill.mode
+        setTargetMode(VALID_MODES.has(mode as TargetMode) ? mode as TargetMode : 'none')
         setRawOutput('')
-        setTargetMode(initial)
-        setTargetNodeId(fallback.mode === 'node_content_replace' && fallback.nodeId ? fallback.nodeId : (nodes[0]?.id || ''))
-        setParentValue(fallback.mode === 'new_node' && fallback.parentId && nodes.some(node => node.id === fallback.parentId)
-            ? fallback.parentId : ROOT_VALUE)
-        setNewKind(fallback.mode === 'new_node' && fallback.kind ? fallback.kind : '其他')
-        setNewTitle(template.name)
+        setTitle(template.name)
         setAppliedKey('')
         setLocalBusy('')
         setError('')
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [template.id])
 
-    const orderedNodes = useMemo(() => getPreorder(nodes), [nodes])
-    const kindOptions = useMemo(() => {
-        const kinds = new Set<string>([...DEFAULT_MATERIAL_KINDS, ...nodes.map(node => node.kind).filter(Boolean)])
-        return Array.from(kinds)
-    }, [nodes])
-
     const output = rawOutput.trim()
-    const targetNode = nodes.find(node => node.id === targetNodeId) || null
-    const parentId = parentValue === ROOT_VALUE ? null : parentValue
-
     let targetError = ''
     let targetLabel = '不写入'
+    let previewNote = ''
     let resultPreview = ''
-    let beforeChars = 0
-    let afterChars = 0
     let chapterUpdate: Partial<Chapter> | null = null
+    let worldBibleNext = ''
 
     if (targetMode === 'chapter_body_append' || targetMode === 'chapter_body_replace' || targetMode === 'chapter_outline_replace') {
         if (!chapter) {
@@ -98,49 +73,42 @@ export default function TextBackfillForm(p: Props) {
         if (chapter) {
             const chapterName = chapterDisplayName(chapter)
             if (targetMode === 'chapter_body_append') {
-                beforeChars = chapter.body.replace(/\s/g, '').length
-                resultPreview = [chapter.body.trim(), output].filter(Boolean).join('\n\n')
-                afterChars = resultPreview.replace(/\s/g, '').length
+                const before = chapter.body.replace(/\s/g, '').length
+                const nextBody = [chapter.body.trim(), output].filter(Boolean).join('\n\n')
+                resultPreview = nextBody
                 targetLabel = `追加到「${chapterName}」正文`
-                chapterUpdate = {body: resultPreview}
+                previewNote = `写入前 ${before} 字 → 写入后 ${nextBody.replace(/\s/g, '').length} 字（追加）`
+                chapterUpdate = {body: nextBody}
             } else if (targetMode === 'chapter_body_replace') {
-                beforeChars = chapter.body.replace(/\s/g, '').length
+                const before = chapter.body.replace(/\s/g, '').length
                 resultPreview = output
-                afterChars = resultPreview.replace(/\s/g, '').length
                 targetLabel = `替换「${chapterName}」正文`
+                previewNote = `写入前 ${before} 字 → 写入后 ${output.replace(/\s/g, '').length} 字（替换）`
                 chapterUpdate = {body: output}
             } else {
-                beforeChars = chapter.outline.replace(/\s/g, '').length
+                const before = chapter.outline.replace(/\s/g, '').length
                 resultPreview = output
-                afterChars = resultPreview.replace(/\s/g, '').length
                 targetLabel = `替换「${chapterName}」章纲`
+                previewNote = `写入前 ${before} 字 → 写入后 ${output.replace(/\s/g, '').length} 字（替换）`
                 chapterUpdate = {outline: output}
             }
         }
-    } else if (targetMode === 'node_replace' || targetMode === 'node_append') {
-        if (!targetNode) {
-            targetError = '请选择要写入的素材节点。'
-        } else if (targetMode === 'node_replace') {
-            beforeChars = targetNode.content.replace(/\s/g, '').length
-            resultPreview = output
-            afterChars = resultPreview.replace(/\s/g, '').length
-            targetLabel = `替换素材节点「${getNodePath(nodes, targetNode.id)}」内容`
-        } else {
-            beforeChars = targetNode.content.replace(/\s/g, '').length
-            resultPreview = [targetNode.content.trim(), output].filter(Boolean).join('\n\n')
-            afterChars = resultPreview.replace(/\s/g, '').length
-            targetLabel = `追加到素材节点「${getNodePath(nodes, targetNode.id)}」内容`
-        }
-    } else if (targetMode === 'new_node') {
-        if (!newTitle.trim()) targetError = '请填写新素材节点的标题。'
+    } else if (targetMode === 'new_world_setting') {
+        if (!title.trim()) targetError = '请填写世界观小节标题。'
+        const before = project.world_bible.replace(/\s/g, '').length
+        worldBibleNext = [project.world_bible.trim(), `## ${title.trim()}\n\n${output}`].filter(Boolean).join('\n\n')
+        resultPreview = `## ${title.trim()}\n\n${output}`
+        targetLabel = `追加到世界观设定：新建「${title.trim() || '未命名'}」小节`
+        previewNote = `世界观规则原 ${before} 字 → 新 ${worldBibleNext.replace(/\s/g, '').length} 字（追加小节）`
+    } else if (targetMode === 'new_methodology') {
+        if (!title.trim()) targetError = '请填写写作方法标题。'
         resultPreview = output
-        afterChars = output.replace(/\s/g, '').length
-        targetLabel = `保存为新素材节点「${newTitle.trim() || '未命名'}」${parentId ? `（位于「${getNodePath(nodes, parentId)}」下）` : '（根级）'}`
+        targetLabel = `新建写作方法「${title.trim() || '未命名'}」（写入写作方法库，全局共享）`
+        previewNote = `新建条目：约 ${output.replace(/\s/g, '').length} 字`
     }
 
-    const canApply = !!output && !targetError && targetMode !== 'none'
-        && !localBusy && !p.appBusy
-    const actionKey = JSON.stringify([targetMode, targetNodeId, parentValue, newKind, newTitle, output])
+    const canApply = !!output && !targetError && targetMode !== 'none' && !localBusy && !p.appBusy
+    const actionKey = JSON.stringify([targetMode, title.trim(), output])
     const alreadyApplied = !!actionKey && appliedKey === actionKey
 
     const apply = async () => {
@@ -156,33 +124,33 @@ export default function TextBackfillForm(p: Props) {
                 setAppliedKey(key)
                 flash(targetMode === 'chapter_body_append' ? '已追加到章节正文并保存'
                     : targetMode === 'chapter_body_replace' ? '已替换章节正文并保存' : '已替换章节章纲并保存')
-            } else if (targetMode === 'node_replace' || targetMode === 'node_append') {
-                if (!targetNode) return
-                await api.updateMaterial(projectId, targetNode.id, {
-                    expected_revision: targetNode.updated_at,
-                    content: resultPreview,
-                })
-                await p.onRefreshMaterials()
+            } else if (targetMode === 'new_world_setting') {
+                // 重新读取最新 world_bible，避免覆盖刚保存的世界观内容
+                const fresh = await api.getProject(projectId)
+                const nextBible = [String(fresh.world_bible || '').trim(), `## ${title.trim()}\n\n${output}`].filter(Boolean).join('\n\n')
+                await api.updateProject(projectId, {world_bible: nextBible})
+                await p.onRefreshSources()
+                p.onHighlight?.(['world:bible'])
                 setAppliedKey(key)
-                flash('已写入素材节点')
-            } else if (targetMode === 'new_node') {
-                const created = await api.createMaterial(projectId, {
-                    parent_id: parentId,
-                    kind: newKind.trim() || '其他',
-                    title: newTitle.trim(),
+                flash('已追加到世界观设定')
+            } else if (targetMode === 'new_methodology') {
+                const created = await api.createMethodology({
+                    title: title.trim(),
                     content: output,
-                })
-                await p.onRefreshMaterials()
-                p.onNodeCreated?.(created)
+                    category: '自定义方法',
+                    summary: '',
+                    enabled: true,
+                }) as {id?: string}
+                await p.onRefreshSources()
+                if (created?.id) p.onHighlight?.([`method:${created.id}`])
                 setAppliedKey(key)
-                flash('已保存为新素材节点')
+                flash('已保存到写作方法库')
             }
         } catch (e) {
             if (isConflict(e) && chapterUpdate) return
             const message = e instanceof Error ? e.message : '回填失败'
             setError(message)
             flash(message, 'error')
-            if (isConflict(e)) await p.onRefreshMaterials()
         } finally {
             setLocalBusy('')
         }
@@ -201,59 +169,26 @@ export default function TextBackfillForm(p: Props) {
             <label className="grid gap-1.5">
                 <span className={labelClass}>回填目标</span>
                 <select value={targetMode} className={selectClass} aria-label="回填目标"
-                        onChange={event => {
-                            const next = event.target.value as TargetMode
-                            setTargetMode(next)
-                            if ((next === 'node_replace' || next === 'node_append') && !targetNodeId) {
-                                setTargetNodeId(nodes[0]?.id || '')
-                            }
-                            if (next === 'new_node' && !newTitle.trim()) setNewTitle(template.name)
-                        }}>
+                        onChange={event => { setTargetMode(event.target.value as TargetMode); setError('') }}>
                     {TARGET_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
             </label>
 
-            {(targetMode === 'node_replace' || targetMode === 'node_append') && (
+            {(targetMode === 'new_world_setting' || targetMode === 'new_methodology') && (
                 <label className="grid gap-1.5">
-                    <span className={labelClass}>目标素材节点</span>
-                    <select value={targetNodeId} className={selectClass} aria-label="目标素材节点"
-                            onChange={event => setTargetNodeId(event.target.value)}>
-                        <option value="" disabled>选择素材节点</option>
-                        {!targetNode && targetNodeId && <option value={targetNodeId}>（节点已不存在）</option>}
-                        {orderedNodes.map(node => (
-                            <option key={node.id} value={node.id}>{getNodePath(nodes, node.id)}</option>
-                        ))}
-                    </select>
+                    <span className={labelClass}>{targetMode === 'new_world_setting' ? '新小节标题（写成 ## 标题）' : '方法标题'}</span>
+                    <input value={title} className={fieldClass}
+                           placeholder={targetMode === 'new_world_setting' ? '例如：后院 / 潮汐历法' : '例如：场景目标法'}
+                           onChange={event => setTitle(event.target.value)}/>
+                    <span className={helperClass}>
+                        {targetMode === 'new_world_setting'
+                            ? '写入后可在「世界观设定」继续编辑；用 Markdown 标题（## / ###）即可自动形成素材树层级。'
+                            : '写作方法库为全局共享；写入后可在「写作方法库」继续编辑或停用。'}
+                    </span>
                 </label>
             )}
 
-            {targetMode === 'new_node' && (
-                <div className="grid gap-2 sm:grid-cols-2">
-                    <label className="grid gap-1.5">
-                        <span className={labelClass}>新节点标题</span>
-                        <input value={newTitle} className={fieldClass} onChange={event => setNewTitle(event.target.value)}/>
-                    </label>
-                    <label className="grid gap-1.5">
-                        <span className={labelClass}>类型（kind）</span>
-                        <input value={newKind} list="backfill-kind-options" className={fieldClass}
-                               onChange={event => setNewKind(event.target.value)}/>
-                        <datalist id="backfill-kind-options">
-                            {kindOptions.map(item => <option key={item} value={item}/>)}
-                        </datalist>
-                    </label>
-                    <label className="grid gap-1.5 sm:col-span-2">
-                        <span className={labelClass}>父节点</span>
-                        <select value={parentValue} className={selectClass} onChange={event => setParentValue(event.target.value)}>
-                            <option value={ROOT_VALUE}>根级（无父节点）</option>
-                            {orderedNodes.map(node => (
-                                <option key={node.id} value={node.id}>{getNodePath(nodes, node.id)}</option>
-                            ))}
-                        </select>
-                    </label>
-                </div>
-            )}
-
-            {targetMode !== 'none' && (targetMode.startsWith('chapter') && chapter) && (
+            {targetMode.startsWith('chapter') && chapter && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-panel-raised/40 px-3 py-2 type-caption text-muted-foreground">
                     <span>{chapterDisplayName(chapter)}</span>
                     <button type="button" className="text-primary hover:underline" onClick={p.onOpenDocument}>打开文档</button>
@@ -277,15 +212,14 @@ export default function TextBackfillForm(p: Props) {
                     <FileText size={15} className="mt-0.5 shrink-0 text-primary"/>
                     <div className="min-w-0 flex-1 space-y-0.5">
                         <p className="type-body font-medium text-foreground/90">{targetLabel}</p>
-                        <p className={helperClass}>
-                            写入前 {beforeChars} 字 → 写入后 {afterChars} 字
-                            {targetMode === 'chapter_body_append' || targetMode === 'node_append'
-                                ? '（追加）' : targetMode === 'new_node' ? '（新建）' : '（替换）'}
-                        </p>
+                        <p className={helperClass}>{previewNote}</p>
                     </div>
                 </div>
                 <details open>
-                    <summary className="cursor-pointer type-caption text-muted-foreground">写入后的文本预览</summary>
+                    <summary className="cursor-pointer type-caption text-muted-foreground">
+                        {targetMode === 'chapter_body_append' || targetMode === 'chapter_body_replace' || targetMode === 'chapter_outline_replace'
+                            ? '写入后的文本预览' : targetMode === 'new_world_setting' ? '将追加的 Markdown 小节' : '新建条目内容'}
+                    </summary>
                     <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-md border border-line bg-background/40 p-2.5 font-serif type-body text-foreground/90">
                         {resultPreview || '（空）'}
                     </pre>

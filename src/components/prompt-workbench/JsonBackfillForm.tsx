@@ -1,23 +1,22 @@
-import {useEffect, useMemo, useState} from 'react'
+import {useEffect, useState} from 'react'
 import {AlertTriangle, Braces, Check, ClipboardPaste, Trash2} from 'lucide-react'
 import {api} from '@/lib/api'
 import {flash} from '@/lib/toast'
 import {Button} from '@/components/ui/button'
-import type {MaterialNode, PromptTemplate} from '@/lib/prompt-workbench/types'
+import type {PromptTemplate} from '@/lib/prompt-workbench/types'
 import {
-    buildImportPlan, countPlanNodes, extractJson, planToDrafts, validateJsonValue,
+    buildImportPlan, characterDraftsFromPlan, countPlanNodes, extractJson, validateJsonValue,
+    worldSectionsFromPlan,
     type ImportPlan, type ImportPlanNode, type ValidationIssue,
 } from '@/lib/prompt-workbench/json-import'
-import {getNodePath, getPreorder} from '@/lib/prompt-workbench/selection'
 import {cn} from '@/lib/utils'
-import {badgeClass, fieldClass, helperClass, labelClass, selectClass, textareaClass} from './ui'
+import {badgeClass, helperClass, labelClass, textareaClass} from './ui'
 
 type Props = {
     projectId: string
     template: PromptTemplate
-    nodes: MaterialNode[]
-    onRefreshMaterials: () => Promise<void>
-    onImported?: (rootIds: string[]) => void
+    onRefreshSources: () => Promise<void>
+    onImported?: (highlightNodeIds: string[]) => void
 }
 
 type ParseState =
@@ -25,8 +24,6 @@ type ParseState =
     | {kind: 'error'; message: string}
     | {kind: 'invalid'; errors: ValidationIssue[]; warnings: ValidationIssue[]}
     | {kind: 'ready'; plan: ImportPlan; warnings: ValidationIssue[]}
-
-const ROOT_VALUE = '__root__'
 
 function excerpt(text: string): string {
     const flat = text.replace(/\s+/g, ' ').trim()
@@ -70,39 +67,41 @@ function IssueList({title, issues, tone}: {title: string; issues: ValidationIssu
     </div>
 }
 
-/** JSON 回填：容错解析、字段校验、节点树预览、按根勾选并事务导入素材树。 */
+/**
+ * JSON 回填：解析校验后按模板的 json_target 写入现有数据来源：
+ * - character：保存为人物档案（人物与实体 + 记忆中心）
+ * - world_setting：以 Markdown 小节追加到世界观设定的 world_bible
+ */
 export default function JsonBackfillForm(p: Props) {
-    const {projectId, template, nodes} = p
+    const {projectId, template} = p
     const [rawOutput, setRawOutput] = useState('')
     const [parseState, setParseState] = useState<ParseState>({kind: 'idle'})
     const [selected, setSelected] = useState<Set<string>>(new Set())
     const [importedIds, setImportedIds] = useState<Set<string>>(new Set())
-    const [targetParentValue, setTargetParentValue] = useState(ROOT_VALUE)
     const [localBusy, setLocalBusy] = useState('')
     const [error, setError] = useState('')
     const [successMessage, setSuccessMessage] = useState('')
+
+    const target = template.json_target === 'character' ? 'character' : 'world_setting'
+    const targetClass = target === 'character' ? '位' : '条'
 
     useEffect(() => {
         setRawOutput('')
         setParseState({kind: 'idle'})
         setSelected(new Set())
         setImportedIds(new Set())
-        setTargetParentValue(ROOT_VALUE)
         setLocalBusy('')
         setError('')
         setSuccessMessage('')
     }, [template.id])
 
-    const orderedNodes = useMemo(() => getPreorder(nodes), [nodes])
-    const parentExists = targetParentValue === ROOT_VALUE || nodes.some(node => node.id === targetParentValue)
     const plan = parseState.kind === 'ready' ? parseState.plan : null
-
     const selectedRoots = plan ? plan.roots.filter(root => selected.has(root.tempId)) : []
     const eligibleRoots = selectedRoots.filter(root => !importedIds.has(root.tempId))
-    const eligibleCount = countPlanNodes(eligibleRoots.map(root => root.node))
     const selectedCount = countPlanNodes(selectedRoots.map(root => root.node))
     const hasImported = importedIds.size > 0
-    const canImport = eligibleCount > 0 && !localBusy && parentExists
+    const tooManyCharacters = target === 'character' && eligibleRoots.length > 10
+    const canImport = eligibleRoots.length > 0 && !localBusy && !tooManyCharacters
 
     const parseAndValidate = () => {
         setError('')
@@ -132,7 +131,7 @@ export default function JsonBackfillForm(p: Props) {
         if (!nextPlan.roots.length) {
             setParseState({
                 kind: 'invalid',
-                errors: [{path: '$', message: '没有可导入的节点（JSON 数组为空）'}],
+                errors: [{path: '$', message: target === 'character' ? '没有可保存的人物（JSON 数组为空）' : '没有可导入的设定（JSON 数组为空）'}],
                 warnings: validation.warnings,
             })
             return
@@ -152,27 +151,42 @@ export default function JsonBackfillForm(p: Props) {
     }
 
     const importNow = async () => {
-        if (!plan || !eligibleRoots.length || !parentExists) return
+        if (!plan || !eligibleRoots.length || tooManyCharacters) return
         setLocalBusy('import')
         setError('')
         setSuccessMessage('')
         try {
-            const result = await api.batchCreateMaterials(projectId, {
-                target_parent_id: targetParentValue === ROOT_VALUE ? null : targetParentValue,
-                nodes: planToDrafts(eligibleRoots),
-            })
-            setImportedIds(prev => {
-                const next = new Set(prev)
-                eligibleRoots.forEach(root => next.add(root.tempId))
-                return next
-            })
-            await p.onRefreshMaterials()
-            p.onImported?.(result.root_ids)
-            const message = `已导入 ${result.created_count} 个节点，共 ${result.root_ids.length} 个新节点位于所选父节点下`
-            setSuccessMessage(message)
-            flash(`已导入 ${result.created_count} 个素材节点`)
+            if (target === 'character') {
+                const characters = characterDraftsFromPlan(eligibleRoots)
+                const saved = await api.saveCharacters(projectId, characters)
+                const imported = new Set(importedIds)
+                eligibleRoots.forEach(root => imported.add(root.tempId))
+                setImportedIds(imported)
+                await p.onRefreshSources()
+                const highlightIds = Array.isArray(saved)
+                    ? saved.map(character => `character:${character.id}`)
+                    : []
+                p.onImported?.(highlightIds)
+                const message = `已保存 ${eligibleRoots.length} 位人物到「人物与实体」，同时会出现在记忆中心`
+                setSuccessMessage(message)
+                flash(`已保存 ${eligibleRoots.length} 位人物档案`)
+            } else {
+                const markdown = worldSectionsFromPlan(eligibleRoots)
+                // 重新读取最新 world_bible，避免覆盖其他页面刚保存的设定
+                const fresh = await api.getProject(projectId)
+                const nextBible = [String(fresh.world_bible || '').trim(), markdown].filter(Boolean).join('\n\n')
+                await api.updateProject(projectId, {world_bible: nextBible})
+                const imported = new Set(importedIds)
+                eligibleRoots.forEach(root => imported.add(root.tempId))
+                setImportedIds(imported)
+                await p.onRefreshSources()
+                p.onImported?.(['world:bible'])
+                const message = `已追加 ${eligibleRoots.length} 条设定到「世界观设定」末尾（可在世界观页面继续编辑或调整标题层级）`
+                setSuccessMessage(message)
+                flash(`已写入 ${eligibleRoots.length} 条世界观设定`)
+            }
         } catch (e) {
-            const message = e instanceof Error ? e.message : '导入素材节点失败'
+            const message = e instanceof Error ? e.message : '回填失败'
             setError(message)
             flash(message, 'error')
         } finally {
@@ -187,6 +201,12 @@ export default function JsonBackfillForm(p: Props) {
     }
 
     return <div className="space-y-4">
+        <div className="rounded-md border border-line bg-panel-raised/40 px-3 py-2 type-caption text-muted-foreground">
+            回填目标：{target === 'character'
+                ? '人物档案（保存后出现在「人物与实体」和「记忆中心」；档案字段按 Markdown 小节保存）'
+                : '世界观设定（按 Markdown 小节追加到「世界观规则」末尾，不新建独立素材库）'}
+        </div>
+
         <label className="grid gap-1.5">
             <span className={labelClass}>粘贴 AI 输出 JSON</span>
             <textarea value={rawOutput} rows={8} aria-label="粘贴 AI 输出 JSON" spellCheck={false}
@@ -217,7 +237,7 @@ export default function JsonBackfillForm(p: Props) {
                     }}>
                 <Trash2 size={14}/>清空
             </Button>
-            <span className={helperClass}>格式：{template.output_mode === 'json' ? 'JSON' : '文本'} · 未知字段会提示并忽略</span>
+            <span className={helperClass}>未知字段会提示并忽略</span>
         </div>
 
         {parseState.kind === 'error' && (
@@ -238,29 +258,14 @@ export default function JsonBackfillForm(p: Props) {
             <>
                 <IssueList title="字段提示" issues={parseState.warnings} tone="warning"/>
 
-                <div className="grid gap-2">
-                    <label className="grid gap-1.5">
-                        <span className={labelClass}>导入到（目标父节点）</span>
-                        <select value={targetParentValue} className={selectClass} aria-label="导入目标父节点"
-                                onChange={event => setTargetParentValue(event.target.value)}>
-                            <option value={ROOT_VALUE}>素材树根级</option>
-                            {!parentExists && <option value={targetParentValue}>（原目标节点已不存在，请重新选择）</option>}
-                            {orderedNodes.map(node => (
-                                <option key={node.id} value={node.id}>{getNodePath(nodes, node.id)}</option>
-                            ))}
-                        </select>
-                    </label>
-                    {!parentExists && <p className="type-caption text-amber">目标父节点已不存在，请重新选择。</p>}
-                </div>
-
                 <div className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className={labelClass}>导入预览（可逐个勾选根节点）</span>
+                        <span className={labelClass}>回填预览（可逐个勾选）</span>
                         <span className="type-caption text-muted-foreground">
-                            已选 {selectedRoots.length} / {plan.roots.length} 个根 · 共 {selectedCount} 个节点
+                            已选 {selectedRoots.length} / {plan.roots.length} {targetClass} · 共 {selectedCount} 个字段节点
                         </span>
                     </div>
-                    <div className="max-h-[26rem] space-y-2 overflow-y-auto pr-0.5">
+                    <div className="max-h-[28rem] space-y-2 overflow-y-auto pr-0.5">
                         {plan.roots.map(root => {
                             const imported = importedIds.has(root.tempId)
                             const checked = selected.has(root.tempId)
@@ -276,10 +281,10 @@ export default function JsonBackfillForm(p: Props) {
                                         <span className="flex flex-wrap items-center gap-1.5">
                                             <strong className="type-body font-medium">{root.node.title}</strong>
                                             <span className={badgeClass}>{root.node.kind}</span>
-                                            <span className="type-caption text-muted-foreground">{nodeCount} 个节点</span>
+                                            <span className="type-caption text-muted-foreground">{nodeCount} 个字段节点</span>
                                             {imported && (
                                                 <span className="inline-flex items-center gap-0.5 type-caption text-moss">
-                                                    <Check size={12}/>已导入
+                                                    <Check size={12}/>{target === 'character' ? '已保存' : '已写入'}
                                                 </span>
                                             )}
                                         </span>
@@ -293,6 +298,11 @@ export default function JsonBackfillForm(p: Props) {
                     </div>
                 </div>
 
+                {tooManyCharacters && (
+                    <p role="status" className="rounded-md border border-amber/30 bg-amber/[0.08] px-3 py-2 type-caption text-amber">
+                        一次最多保存 10 位人物，请减少勾选后分批保存。
+                    </p>
+                )}
                 {error && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/[0.06] px-3 py-2 type-caption text-destructive">{error}</p>}
                 {successMessage && (
                     <p role="status" className="rounded-md border border-moss/30 bg-moss/[0.08] px-3 py-2 type-caption text-moss">
@@ -302,16 +312,18 @@ export default function JsonBackfillForm(p: Props) {
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className={helperClass}>
-                        {hasImported && !eligibleCount
-                            ? '本次可导入项已全部导入；修改原文或重新解析可再次导入。'
-                            : '确认后将在单个事务内创建所选节点；任何一步失败都会全部回滚。'}
+                        {hasImported && !eligibleRoots.length
+                            ? '本次可回填项已全部写入；修改原文或重新解析可再次回填。'
+                            : target === 'character'
+                                ? '确认后以现有批量接口保存人物档案；人物会进入人物与实体页。'
+                                : '确认后追加到 project.world_bible；Markdown 标题层级会直接形成素材树层级。'}
                     </span>
                     <Button type="button" size="sm" disabled={!canImport} onClick={() => void importNow()}>
                         {localBusy === 'import'
-                            ? '导入中…'
-                            : eligibleCount > 0
-                                ? <><ClipboardPaste size={14}/>导入 {eligibleCount} 个节点</>
-                                : <><Check size={14}/>已导入</>}
+                            ? (target === 'character' ? '保存中…' : '写入中…')
+                            : eligibleRoots.length > 0
+                                ? <><ClipboardPaste size={14}/>{target === 'character' ? `保存 ${eligibleRoots.length} 位人物` : `写入 ${eligibleRoots.length} 条设定`}</>
+                                : <><Check size={14}/>{target === 'character' ? '已保存' : '已写入'}</>}
                     </Button>
                 </div>
             </>
@@ -320,7 +332,7 @@ export default function JsonBackfillForm(p: Props) {
         {parseState.kind === 'idle' && (
             <p className={cn(helperClass, 'flex items-start gap-1.5 rounded-md border border-line bg-panel-raised/30 p-3')}>
                 <AlertTriangle size={14} className="mt-0.5 shrink-0"/>
-                先粘贴 JSON 并点击「解析并校验」。只有校验通过并勾选导入后，才会写入素材树。
+                先粘贴 JSON 并点击「解析并校验」。只有校验通过并确认后，才会写入人物档案或世界观设定。
             </p>
         )}
     </div>

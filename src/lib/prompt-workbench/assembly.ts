@@ -109,19 +109,6 @@ export function buildPrompt(input: BuildPromptInput): AssemblyResult {
     const renderRoots = ordered.filter(node => includedIds.has(node.id)
         && (!node.parent_id || !includedIds.has(node.parent_id)))
 
-    const subtreeMatchesKinds = (rootId: string, kinds: Set<string>): boolean => {
-        const stack = [rootId]
-        while (stack.length) {
-            const id = stack.pop() as string
-            const node = nodesById.get(id)
-            if (node && includedIds.has(id) && kinds.has(node.kind.trim())) return true
-            for (const child of children.get(id) || []) {
-                if (includedIds.has(child.id)) stack.push(child.id)
-            }
-        }
-        return false
-    }
-
     const assignments = new Map<number, MaterialNode[]>()
     const unmatchedNodeIds: string[] = []
     const materialBlocks = template.blocks
@@ -131,7 +118,9 @@ export function buildPrompt(input: BuildPromptInput): AssemblyResult {
         const matched = materialBlocks.find(({block}) => {
             if (block.type !== 'material') return false
             const kinds = normalizeKinds(block.kinds)
-            return kinds.size === 0 || subtreeMatchesKinds(root.id, kinds)
+            // 以渲染根自身的 kind 匹配：混合类型的文件夹（如「世界观设定」「人物与实体」）
+            // 不会因为某个后代命中而被整棵归入特定块；需要拆分时单独勾选子节点即可。
+            return kinds.size === 0 || kinds.has(root.kind.trim())
         })
         if (!matched) {
             unmatchedNodeIds.push(root.id)

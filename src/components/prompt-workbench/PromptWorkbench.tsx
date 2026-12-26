@@ -5,12 +5,12 @@ import {ResizableHandle, ResizablePanel, ResizablePanelGroup} from '@/components
 import {api} from '@/lib/api'
 import {flash} from '@/lib/toast'
 import {useMediaQuery} from '@/hooks/useMediaQuery'
-import type {Chapter, Project} from '@/lib/types'
-import type {InputRuntime, MaterialNode, PromptTemplate, SelectionMap} from '@/lib/prompt-workbench/types'
+import type {Chapter, Memory, Methodology, Project, ViewKey} from '@/lib/types'
+import type {InputRuntime, PromptTemplate, SelectionMap} from '@/lib/prompt-workbench/types'
 import {buildPrompt} from '@/lib/prompt-workbench/assembly'
-import {getDescendantIds, pruneSelection, toggleSelection} from '@/lib/prompt-workbench/selection'
+import {buildMaterialView} from '@/lib/prompt-workbench/material-view'
+import {pruneSelection, toggleSelection} from '@/lib/prompt-workbench/selection'
 import MaterialTree from './MaterialTree'
-import MaterialNodeModal, {type MaterialModalState} from './MaterialNodeModal'
 import AssemblePanel from './AssemblePanel'
 import TemplateEditorSheet, {type TemplateEditorMode} from './TemplateEditorSheet'
 import BackfillPanel from './BackfillPanel'
@@ -25,6 +25,8 @@ type Props = {
     dirty: boolean
     onEditChapter: (patch: Partial<Chapter>) => void
     onSaveChapter: (updates?: Partial<Chapter>) => Promise<Chapter | null | undefined>
+    onOpenView: (view: ViewKey) => void
+    onSourcesChanged: () => Promise<void>
 }
 
 type StoredWorkspace = {
@@ -47,9 +49,17 @@ function readWorkspace(projectId: string): StoredWorkspace {
     }
 }
 
-/** 提示词拼接工作台：素材树 + 任务模板组装 + 文本/JSON 回填 + 章节文档编辑。 */
-export default function PromptWorkbench({project, chapters, chapter, busy, dirty, onEditChapter, onSaveChapter}: Props) {
-    const [nodes, setNodes] = useState<MaterialNode[]>([])
+/**
+ * 提示词拼接工作台：
+ * 素材树从世界观设定、人物与实体、记忆中心、写作方法库派生；
+ * 这里只维护用户的任务模板、当前勾选与输入，以及文本/JSON 回填。
+ */
+export default function PromptWorkbench({
+    project, chapters, chapter, busy, dirty, onEditChapter, onSaveChapter, onOpenView, onSourcesChanged,
+}: Props) {
+    const [sourceProject, setSourceProject] = useState<Project | null>(null)
+    const [memory, setMemory] = useState<Memory | null>(null)
+    const [methodologies, setMethodologies] = useState<Methodology[]>([])
     const [templates, setTemplates] = useState<PromptTemplate[]>([])
     const [loading, setLoading] = useState(true)
     const [loadError, setLoadError] = useState('')
@@ -63,21 +73,33 @@ export default function PromptWorkbench({project, chapters, chapter, busy, dirty
     const [promptView, setPromptView] = useState<'blocks' | 'full'>('blocks')
     const [rightTab, setRightTab] = useState<'backfill' | 'document'>('backfill')
     const [mobilePane, setMobilePane] = useState<'materials' | 'assemble' | 'right'>('assemble')
-    const [materialModal, setMaterialModal] = useState<MaterialModalState | null>(null)
     const [templateEditor, setTemplateEditor] = useState<{mode: TemplateEditorMode; source: PromptTemplate | null} | null>(null)
     const [highlightIds, setHighlightIds] = useState<string[]>([])
     const wide = useMediaQuery('(min-width: 1280px)')
     const lastDerivedRef = useRef('')
 
+    const nodes = useMemo(
+        () => sourceProject && memory ? buildMaterialView({project: sourceProject, memory, methodologies}) : [],
+        [sourceProject, memory, methodologies],
+    )
+
     useEffect(() => {
         let cancelled = false
         setLoading(true)
         setLoadError('')
-        Promise.all([api.listMaterials(project.id), api.listPromptTemplates(project.id)])
-            .then(([loadedNodes, loadedTemplates]) => {
+        Promise.all([
+            api.listPromptTemplates(project.id),
+            api.getProject(project.id),
+            api.getMemory(project.id),
+            api.listMethodologies(),
+        ])
+            .then(([loadedTemplates, loadedProject, loadedMemory, loadedMethodologies]) => {
                 if (cancelled) return
-                setNodes(loadedNodes)
+                setSourceProject(loadedProject)
+                setMemory(loadedMemory)
+                setMethodologies(loadedMethodologies)
                 setTemplates(loadedTemplates)
+                const loadedNodes = buildMaterialView({project: loadedProject, memory: loadedMemory, methodologies: loadedMethodologies})
                 const stored = readWorkspace(project.id)
                 const validTemplates = new Set(loadedTemplates.map(template => template.id))
                 const nextInputs: Record<string, Record<string, InputRuntime>> = {}
@@ -121,11 +143,19 @@ export default function PromptWorkbench({project, chapters, chapter, busy, dirty
         return () => window.clearTimeout(timer)
     }, [hydrated, project.id, selection, currentTemplateId, inputsByTemplate])
 
-    const refreshMaterials = useCallback(async () => {
-        const list = await api.listMaterials(project.id)
-        setNodes(list)
-        setSelection(prev => pruneSelection(list, prev))
-    }, [project.id])
+    const refreshSources = useCallback(async () => {
+        const [nextProject, nextMemory, nextMethodologies] = await Promise.all([
+            api.getProject(project.id),
+            api.getMemory(project.id),
+            api.listMethodologies(),
+        ])
+        const nextNodes = buildMaterialView({project: nextProject, memory: nextMemory, methodologies: nextMethodologies})
+        setSourceProject(nextProject)
+        setMemory(nextMemory)
+        setMethodologies(nextMethodologies)
+        setSelection(prev => pruneSelection(nextNodes, prev))
+        await onSourcesChanged()
+    }, [project.id, onSourcesChanged])
 
     const reloadTemplates = useCallback(async () => {
         const list = await api.listPromptTemplates(project.id)
@@ -278,26 +308,6 @@ export default function PromptWorkbench({project, chapters, chapter, busy, dirty
         }
     }
 
-    const handleNodeSaved = (node: MaterialNode, mode: 'create' | 'edit') => {
-        setNodes(prev => mode === 'create' ? [...prev, node] : prev.map(item => item.id === node.id ? node : item))
-        setHighlightIds([node.id])
-    }
-
-    const handleNodeDeleted = (nodeId: string) => {
-        const removed = new Set([nodeId, ...getDescendantIds(nodes, nodeId)])
-        setNodes(prev => prev.filter(node => !removed.has(node.id)))
-        setSelection(prev => {
-            const next = {...prev}
-            for (const id of removed) delete next[id]
-            return next
-        })
-        setHighlightIds([])
-    }
-
-    const handleNodeCreatedFromBackfill = (node: MaterialNode) => {
-        setHighlightIds([node.id])
-    }
-
     const rightPanel = <section className="wb-panel flex h-full min-h-0 flex-col overflow-hidden">
         <div role="tablist" aria-label="回填与文档" className="flex shrink-0 border-b border-line px-2">
             {([
@@ -316,11 +326,10 @@ export default function PromptWorkbench({project, chapters, chapter, busy, dirty
             })}
         </div>
         <div className={cn('min-h-0 flex-1 overflow-y-auto p-3', rightTab !== 'backfill' && 'hidden')}>
-            <BackfillPanel projectId={project.id} template={template} chapter={chapter} nodes={nodes}
-                           dirty={dirty} appBusy={busy}
-                           onSaveChapter={onSaveChapter} onRefreshMaterials={refreshMaterials}
-                           onNodeCreated={handleNodeCreatedFromBackfill}
-                           onImported={rootIds => setHighlightIds(rootIds)}
+            <BackfillPanel projectId={project.id} project={sourceProject ?? project} template={template}
+                           chapter={chapter} dirty={dirty} appBusy={busy}
+                           onSaveChapter={onSaveChapter} onRefreshSources={refreshSources}
+                           onImported={ids => setHighlightIds(ids)}
                            onOpenDocument={() => setRightTab('document')}/>
         </div>
         <div className={cn('min-h-0 flex-1 overflow-hidden', rightTab !== 'document' && 'hidden')}>
@@ -331,8 +340,8 @@ export default function PromptWorkbench({project, chapters, chapter, busy, dirty
 
     const treePanel = <div className="flex h-full min-h-0 flex-col">
         <MaterialTree nodes={nodes} selection={selection} highlightIds={highlightIds}
-                      onToggle={handleToggleNode} onCreate={parentId => setMaterialModal({mode: 'create', parentId})}
-                      onEdit={node => setMaterialModal({mode: 'edit', nodeId: node.id})}/>
+                      onToggle={handleToggleNode}
+                      onOpenSource={onOpenView}/>
     </div>
 
     const assemblePanel = <div className="flex h-full min-h-0 flex-col">
@@ -374,7 +383,7 @@ export default function PromptWorkbench({project, chapters, chapter, busy, dirty
 
         {loading && !hydrated ? (
             <div className="wb-panel flex flex-1 items-center justify-center gap-2 p-8 type-caption text-muted-foreground">
-                <LoaderCircle size={16} className="animate-spin"/>正在加载素材树与任务模板…
+                <LoaderCircle size={16} className="animate-spin"/>正在加载现有设定、记忆与任务模板…
             </div>
         ) : loadError && !hydrated ? (
             <div className="wb-panel flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
@@ -406,13 +415,6 @@ export default function PromptWorkbench({project, chapters, chapter, busy, dirty
                 <div className={cn('h-full min-h-0', mobilePane !== 'right' && 'hidden')}>{rightPanel}</div>
             </div>
         )}
-
-        <MaterialNodeModal open={!!materialModal} projectId={project.id} nodes={nodes} state={materialModal}
-                           onStateChange={setMaterialModal}
-                           onClose={() => setMaterialModal(null)}
-                           onSaved={handleNodeSaved}
-                           onDeleted={handleNodeDeleted}
-                           onReload={refreshMaterials}/>
 
         <TemplateEditorSheet open={!!templateEditor}
                              mode={templateEditor?.mode || 'create'}

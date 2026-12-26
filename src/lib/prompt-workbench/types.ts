@@ -1,5 +1,18 @@
-import type {Chapter} from '../types'
+import type {Chapter, ViewKey} from '../types'
 
+export type MaterialSourceInfo = {
+    view: ViewKey
+    label: string
+}
+
+/**
+ * 素材树节点是现有领域数据的派生视图：
+ * - 世界观设定：project.world_bible / premise / story_outline / style_guide
+ * - 人物与实体：characters / entities（profile 可含 Markdown 标题层级）
+ * - 记忆中心：summaries / events / knowledge_changes / foreshadowings
+ * - 写作方法库：methodologies
+ * 节点不是独立存储的素材记录；id 为合成引用 id，source 指向可编辑的来源页面。
+ */
 export type MaterialNode = {
     id: string
     project_id: string
@@ -10,6 +23,7 @@ export type MaterialNode = {
     sort_order: number
     created_at: string
     updated_at: string
+    source?: MaterialSourceInfo
 }
 
 export type SelectionMap = Record<string, 'include' | 'exclude'>
@@ -52,8 +66,10 @@ export type BackfillDefault =
     | {mode: 'chapter_body_append'}
     | {mode: 'chapter_body_replace'}
     | {mode: 'chapter_outline_replace'}
-    | {mode: 'node_content_replace'; nodeId?: string}
-    | {mode: 'new_node'; parentId?: string | null; kind?: string}
+    | {mode: 'new_world_setting'}
+    | {mode: 'new_methodology'}
+
+export type JsonImportTarget = 'character' | 'world_setting'
 
 export type PromptTemplate = {
     id: string
@@ -67,6 +83,7 @@ export type PromptTemplate = {
     title_field_key: string | null
     output_instruction: string
     default_backfill: BackfillDefault
+    json_target: JsonImportTarget | null
     sort_order: number
     created_at: string
     updated_at: string
@@ -81,13 +98,7 @@ export type PromptTemplateInput = {
     title_field_key: string | null
     output_instruction: string
     default_backfill: BackfillDefault
-}
-
-export type MaterialNodeDraft = {
-    kind: string
-    title: string
-    content: string
-    children: MaterialNodeDraft[]
+    json_target: JsonImportTarget | null
 }
 
 export type ManifestSource = {

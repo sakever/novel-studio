@@ -1,7 +1,8 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
-import {ChevronDown, ChevronRight, ListTree, Pencil, Plus, Search} from 'lucide-react'
+import {ChevronDown, ChevronRight, ExternalLink, ListTree, Search} from 'lucide-react'
 import {Button} from '@/components/ui/button'
 import {Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle} from '@/components/ui/empty'
+import type {ViewKey} from '@/lib/types'
 import type {MaterialNode, SelectionMap} from '@/lib/prompt-workbench/types'
 import {childrenByParent, computeEffectiveSelection, indexNodes} from '@/lib/prompt-workbench/selection'
 import type {TriState} from '@/lib/prompt-workbench/selection'
@@ -13,9 +14,15 @@ type Props = {
     selection: SelectionMap
     highlightIds?: string[]
     onToggle: (nodeId: string, include: boolean) => void
-    onCreate: (parentId: string | null) => void
-    onEdit: (node: MaterialNode) => void
+    onOpenSource: (view: ViewKey) => void
 }
+
+const SOURCE_ENTRIES: Array<[ViewKey, string]> = [
+    ['world', '世界观设定'],
+    ['characters', '人物与实体'],
+    ['memory', '记忆中心'],
+    ['methodology', '写作方法库'],
+]
 
 function TreeCheckbox({state, label, onChange}: {
     state: TriState
@@ -36,7 +43,10 @@ function TreeCheckbox({state, label, onChange}: {
         className="size-4 shrink-0 cursor-pointer accent-primary"/>
 }
 
-/** 项目素材树：三态勾选、子树继承、搜索过滤与节点编辑入口。 */
+/**
+ * 项目素材树（只读派生视图）：内容来自世界观设定、人物与实体、记忆中心、写作方法库，
+ * 勾选结果只影响当前提示词拼接，不回写或复制来源数据。
+ */
 export default function MaterialTree(p: Props) {
     const {nodes, selection} = p
     const [search, setSearch] = useState('')
@@ -98,6 +108,8 @@ export default function MaterialTree(p: Props) {
         const hasChildren = kids.length > 0
         const isExpanded = query ? true : expanded.has(node.id)
         const highlighted = p.highlightIds?.includes(node.id)
+        const source = node.source
+        const openSource = () => source && p.onOpenSource(source.view)
         return <div key={node.id} role="treeitem" aria-expanded={hasChildren ? isExpanded : undefined}>
             <div
                 className={cn('group flex items-center gap-1 rounded-sm py-1.5 pr-1.5 transition-colors hover:bg-primary/[0.06]',
@@ -114,15 +126,17 @@ export default function MaterialTree(p: Props) {
                 <span className={cn(badgeClass, 'max-w-16 truncate')}>{node.kind}</span>
                 <button type="button"
                         className="min-w-0 flex-1 truncate text-left type-body text-foreground/90 hover:text-primary"
-                        title={hasChildren ? `${node.title}（点击${isExpanded ? '收起' : '展开'}）` : node.title}
-                        onClick={() => hasChildren ? toggleExpanded(node.id) : p.onEdit(node)}>
+                        title={hasChildren ? `${node.title}（点击${isExpanded ? '收起' : '展开'}）` : (source?.label || node.title)}
+                        onClick={() => hasChildren ? toggleExpanded(node.id) : openSource()}>
                     {node.title || '（未命名）'}
                 </button>
                 {hasChildren && <span className="shrink-0 type-caption text-muted-foreground">{kids.length}</span>}
-                <button type="button" className={cn(iconButtonClass, 'opacity-70 group-hover:opacity-100')}
-                        onClick={() => p.onEdit(node)} aria-label={`编辑 ${node.title}`} title="编辑节点">
-                    <Pencil size={13}/>
-                </button>
+                {source && (
+                    <button type="button" className={cn(iconButtonClass, 'opacity-70 group-hover:opacity-100')}
+                            onClick={openSource} aria-label={`打开来源页面：${source.label}`} title={source.label}>
+                        <ExternalLink size={13}/>
+                    </button>
+                )}
             </div>
             {hasChildren && isExpanded && (
                 <div role="group">{kids.map(child => renderNode(child, depth + 1))}</div>
@@ -135,9 +149,9 @@ export default function MaterialTree(p: Props) {
     return <section className="wb-panel flex h-full min-h-0 flex-col overflow-hidden">
         <header className="flex items-center justify-between gap-2 border-b border-line px-3 py-2.5">
             <h2 className={panelTitleClass}><ListTree size={15} className="text-primary"/>素材树</h2>
-            <Button variant="outline" size="xs" onClick={() => p.onCreate(null)}>
-                <Plus size={13}/>新建
-            </Button>
+            <span className="type-caption text-muted-foreground">
+                {nodes.length > 0 ? `${nodes.length} 个节点 · 自动同步` : '来自现有资料'}
+            </span>
         </header>
         <div className="border-b border-line px-3 py-2">
             <div className="relative">
@@ -152,10 +166,18 @@ export default function MaterialTree(p: Props) {
                 <Empty className="border-0 p-4 md:p-4">
                     <EmptyHeader>
                         <EmptyMedia variant="icon"><ListTree size={18}/></EmptyMedia>
-                        <EmptyTitle className="type-heading">素材树是空的</EmptyTitle>
-                        <EmptyDescription className="type-caption">可以不建素材直接使用任务输入，也可以先建立背景、人物等节点。</EmptyDescription>
+                        <EmptyTitle className="type-heading">暂无可用素材</EmptyTitle>
+                        <EmptyDescription className="type-caption">
+                            世界观设定、人物与实体、记忆中心、写作方法库中已有的内容会自动出现在这里，无需重复维护；也可以不建素材，直接在拼接台填写输入。
+                        </EmptyDescription>
                     </EmptyHeader>
-                    <Button variant="outline" size="sm" onClick={() => p.onCreate(null)}><Plus size={14}/>新建节点</Button>
+                    <div className="flex flex-wrap justify-center gap-1.5 px-2">
+                        {SOURCE_ENTRIES.map(([view, label]) => (
+                            <Button key={view} type="button" variant="outline" size="xs" onClick={() => p.onOpenSource(view)}>
+                                {label}
+                            </Button>
+                        ))}
+                    </div>
                 </Empty>
             ) : visibleRoots.length === 0 ? (
                 <p className="px-3 py-8 text-center type-caption text-muted-foreground">没有匹配「{search.trim()}」的素材节点</p>

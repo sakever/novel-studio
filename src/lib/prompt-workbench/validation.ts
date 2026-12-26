@@ -3,17 +3,13 @@ import type {
     InputSource,
     JsonFieldNode,
     JsonFieldType,
-    MaterialNodeDraft,
+    JsonImportTarget,
     PromptBlock,
     PromptTemplateInput,
 } from './types'
 
-export const MAX_TREE_DEPTH = 20
-export const MAX_BATCH_NODES = 500
-export const MAX_TITLE_LENGTH = 200
-export const MAX_KIND_LENGTH = 40
-export const MAX_CONTENT_LENGTH = 200000
-export const MAX_BLOCK_TEXT_LENGTH = 50000
+const MAX_KIND_LENGTH = 40
+const MAX_BLOCK_TEXT_LENGTH = 50000
 
 const TEMPLATE_NAME_LIMIT = 80
 const TEMPLATE_DESCRIPTION_LIMIT = 1000
@@ -55,19 +51,18 @@ export function parseBackfillDefault(value: unknown): Result<BackfillDefault> {
     if (value === undefined || value === null) return {ok: true, value: {mode: 'none'}}
     if (!isPlainObject(value)) return {ok: false, errors: ['默认回填方式无效']}
     const mode = value.mode
-    if (mode === 'none' || mode === 'chapter_body_append' || mode === 'chapter_body_replace' || mode === 'chapter_outline_replace') {
+    if (mode === 'none' || mode === 'chapter_body_append' || mode === 'chapter_body_replace'
+        || mode === 'chapter_outline_replace' || mode === 'new_world_setting' || mode === 'new_methodology') {
         return {ok: true, value: {mode}}
     }
-    if (mode === 'node_content_replace') {
-        const nodeId = typeof value.nodeId === 'string' && value.nodeId.trim() ? value.nodeId.trim() : undefined
-        return {ok: true, value: {mode, ...(nodeId ? {nodeId} : {})}}
-    }
-    if (mode === 'new_node') {
-        const parentId = typeof value.parentId === 'string' && value.parentId.trim() ? value.parentId.trim() : null
-        const kind = typeof value.kind === 'string' ? value.kind.trim().slice(0, MAX_KIND_LENGTH) : undefined
-        return {ok: true, value: {mode, parentId, ...(kind ? {kind} : {})}}
-    }
+    // 兼容旧数据：旧版新素材节点对应「世界观设定」，旧版节点内容替换不再支持
+    if (mode === 'new_node') return {ok: true, value: {mode: 'new_world_setting'}}
+    if (mode === 'node_content_replace') return {ok: true, value: {mode: 'none'}}
     return {ok: false, errors: ['默认回填方式 mode 无效']}
+}
+
+function parseJsonImportTarget(value: unknown): JsonImportTarget | null {
+    return value === 'character' || value === 'world_setting' ? value : null
 }
 
 function parseSchemaField(
@@ -250,6 +245,12 @@ export function parseTemplateInput(value: unknown): Result<PromptTemplateInput> 
     const backfill = parseBackfillDefault(value.default_backfill)
     if (!backfill.ok) errors.push(...backfill.errors)
 
+    let jsonTarget: JsonImportTarget | null = null
+    if (outputMode === 'json') {
+        jsonTarget = parseJsonImportTarget(value.json_target)
+        if (!jsonTarget) errors.push('JSON 输出模式必须选择回填目标（人物档案或世界观设定）')
+    }
+
     if (errors.length || !outputMode || !backfill.ok) return {ok: false, errors}
     return {
         ok: true,
@@ -262,75 +263,7 @@ export function parseTemplateInput(value: unknown): Result<PromptTemplateInput> 
             title_field_key: titleFieldKey,
             output_instruction: outputInstruction,
             default_backfill: backfill.value,
+            json_target: jsonTarget,
         },
     }
-}
-
-export function parseMaterialNodeFields(value: unknown): Result<{title: string; kind: string; content: string}> {
-    if (!isPlainObject(value)) return {ok: false, errors: ['素材节点数据必须是对象']}
-    const errors: string[] = []
-    const title = typeof value.title === 'string' ? value.title.trim() : ''
-    if (!title) errors.push('素材标题不能为空')
-    else if (title.length > MAX_TITLE_LENGTH) errors.push(`素材标题最多 ${MAX_TITLE_LENGTH} 个字符`)
-    const rawKind = typeof value.kind === 'string' ? value.kind.trim() : ''
-    const kind = rawKind || '其他'
-    if (kind.length > MAX_KIND_LENGTH) errors.push(`素材类型最多 ${MAX_KIND_LENGTH} 个字符`)
-    if (value.content != null && typeof value.content !== 'string') errors.push('素材正文必须是字符串')
-    const content = typeof value.content === 'string' ? value.content : ''
-    if (content.length > MAX_CONTENT_LENGTH) errors.push(`素材正文最多 ${MAX_CONTENT_LENGTH} 个字符`)
-    if (errors.length) return {ok: false, errors}
-    return {ok: true, value: {title, kind, content}}
-}
-
-export function parseMaterialNodeDrafts(
-    value: unknown,
-    baseDepth = 0,
-    limits: {maxNodes?: number; maxDepth?: number} = {},
-): Result<{nodes: MaterialNodeDraft[]; count: number}> {
-    const maxNodes = limits.maxNodes ?? MAX_BATCH_NODES
-    const maxDepth = limits.maxDepth ?? MAX_TREE_DEPTH
-    if (!Array.isArray(value) || value.length === 0) return {ok: false, errors: ['导入节点必须是非空数组']}
-    const errors: string[] = []
-    let count = 0
-
-    const visit = (raw: unknown, depth: number, path: string): MaterialNodeDraft | null => {
-        if (errors.length > 20) return null
-        if (count >= maxNodes) {
-            errors.push(`一次最多导入 ${maxNodes} 个节点`)
-            return null
-        }
-        if (depth > maxDepth) {
-            errors.push(`${path}超过最大嵌套深度 ${maxDepth} 层`)
-            return null
-        }
-        if (!isPlainObject(raw)) {
-            errors.push(`${path}必须是对象`)
-            return null
-        }
-        const fields = parseMaterialNodeFields(raw)
-        if (!fields.ok) {
-            errors.push(...fields.errors.map(error => `${path}：${error}`))
-            return null
-        }
-        count += 1
-        const rawChildren = raw.children == null ? [] : raw.children
-        if (!Array.isArray(rawChildren)) {
-            errors.push(`${path}.children 必须是数组`)
-            return null
-        }
-        const children: MaterialNodeDraft[] = []
-        rawChildren.forEach((child, index) => {
-            const parsed = visit(child, depth + 1, `${path}.children[${index}]`)
-            if (parsed) children.push(parsed)
-        })
-        return {...fields.value, children}
-    }
-
-    const nodes: MaterialNodeDraft[] = []
-    value.forEach((raw, index) => {
-        const parsed = visit(raw, baseDepth + 1, `节点[${index}]`)
-        if (parsed) nodes.push(parsed)
-    })
-    if (errors.length) return {ok: false, errors}
-    return {ok: true, value: {nodes, count}}
 }

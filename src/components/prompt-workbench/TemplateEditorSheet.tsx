@@ -8,6 +8,7 @@ import type {
     BackfillDefault,
     InputSource,
     JsonFieldNode,
+    JsonImportTarget,
     MaterialNode,
     PromptBlock,
     PromptTemplate,
@@ -41,6 +42,7 @@ type Draft = {
     titleFieldKey: string | null
     outputInstruction: string
     defaultBackfill: BackfillDefault
+    jsonTarget: JsonImportTarget | null
 }
 
 const DEMO_SCHEMA: JsonFieldNode = {
@@ -65,6 +67,7 @@ function createDraft(mode: TemplateEditorMode, source: PromptTemplate | null): D
             titleFieldKey: source.title_field_key,
             outputInstruction: source.output_instruction,
             defaultBackfill: {...source.default_backfill},
+            jsonTarget: source.json_target ?? (source.output_mode === 'json' ? 'world_setting' : null),
         }
     }
     return {
@@ -79,6 +82,7 @@ function createDraft(mode: TemplateEditorMode, source: PromptTemplate | null): D
         titleFieldKey: null,
         outputInstruction: '',
         defaultBackfill: {mode: 'none'},
+        jsonTarget: null,
     }
 }
 
@@ -87,8 +91,13 @@ const BACKFILL_MODES: Array<[BackfillDefault['mode'], string]> = [
     ['chapter_body_append', '追加到当前章节正文'],
     ['chapter_body_replace', '替换当前章节正文'],
     ['chapter_outline_replace', '替换当前章节章纲'],
-    ['new_node', '保存为新素材节点'],
-    ['node_content_replace', '替换指定素材节点内容'],
+    ['new_world_setting', '追加为世界观设定小节'],
+    ['new_methodology', '保存为写作方法库条目'],
+]
+
+const JSON_TARGETS: Array<[JsonImportTarget, string]> = [
+    ['character', '保存为人物档案（人物与实体 + 记忆中心）'],
+    ['world_setting', '追加到世界观设定（Markdown 小节）'],
 ]
 
 const BLOCK_LABEL: Record<PromptBlock['type'], string> = {
@@ -109,6 +118,7 @@ export default function TemplateEditorSheet(p: Props) {
     const [titleFieldKey, setTitleFieldKey] = useState<string | null>(null)
     const [outputInstruction, setOutputInstruction] = useState('')
     const [defaultBackfill, setDefaultBackfill] = useState<BackfillDefault>({mode: 'none'})
+    const [jsonTarget, setJsonTarget] = useState<JsonImportTarget | null>(null)
     const [kindInputs, setKindInputs] = useState<Record<string, string>>({})
     const [errors, setErrors] = useState<string[]>([])
     const [busy, setBusy] = useState(false)
@@ -125,6 +135,7 @@ export default function TemplateEditorSheet(p: Props) {
         setTitleFieldKey(draft.titleFieldKey)
         setOutputInstruction(draft.outputInstruction)
         setDefaultBackfill(draft.defaultBackfill)
+        setJsonTarget(draft.jsonTarget)
         setKindInputs({})
         setErrors([])
         setBusy(false)
@@ -183,9 +194,12 @@ export default function TemplateEditorSheet(p: Props) {
     const changeOutputMode = (next: 'text' | 'json') => {
         setDirty(true)
         setOutputMode(next)
-        if (next === 'json' && !schema) {
-            setSchema(cloneSchema(DEMO_SCHEMA))
-            setTitleFieldKey('title')
+        if (next === 'json') {
+            if (!schema) {
+                setSchema(cloneSchema(DEMO_SCHEMA))
+                setTitleFieldKey('title')
+            }
+            if (!jsonTarget) setJsonTarget('world_setting')
         }
     }
 
@@ -200,21 +214,7 @@ export default function TemplateEditorSheet(p: Props) {
 
     const changeDefaultBackfill = (nextMode: BackfillDefault['mode']) => {
         setDirty(true)
-        if (nextMode === defaultBackfill.mode) return
-        if (nextMode === 'new_node') {
-            setDefaultBackfill({
-                mode: 'new_node',
-                parentId: defaultBackfill.mode === 'new_node' ? defaultBackfill.parentId ?? null : null,
-                kind: defaultBackfill.mode === 'new_node' ? defaultBackfill.kind : '其他',
-            })
-        } else if (nextMode === 'node_content_replace') {
-            setDefaultBackfill({
-                mode: 'node_content_replace',
-                ...(defaultBackfill.mode === 'node_content_replace' && defaultBackfill.nodeId ? {nodeId: defaultBackfill.nodeId} : {}),
-            })
-        } else {
-            setDefaultBackfill({mode: nextMode} as BackfillDefault)
-        }
+        setDefaultBackfill({mode: nextMode} as BackfillDefault)
     }
 
     const requestClose = () => {
@@ -234,6 +234,7 @@ export default function TemplateEditorSheet(p: Props) {
             title_field_key: titleFieldKey,
             output_instruction: outputInstruction,
             default_backfill: defaultBackfill,
+            json_target: outputMode === 'json' ? (jsonTarget || 'world_setting') : null,
         }
         const parsed = parseTemplateInput(candidate)
         if (!parsed.ok) {
@@ -332,13 +333,23 @@ export default function TemplateEditorSheet(p: Props) {
                         <input value={name} className={fieldClass} placeholder="例如：一致性检查"
                                onChange={event => { setDirty(true); setName(event.target.value) }}/>
                     </label>
-                    <label className="grid gap-1.5 sm:col-span-1">
-                        <span className={labelClass}>默认回填方式（运行时仍可更改）</span>
-                        <select value={defaultBackfill.mode} className={selectClass}
-                                onChange={event => changeDefaultBackfill(event.target.value as BackfillDefault['mode'])}>
-                            {BACKFILL_MODES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                        </select>
-                    </label>
+                    {outputMode === 'text' ? (
+                        <label className="grid gap-1.5 sm:col-span-1">
+                            <span className={labelClass}>默认文本回填方式（运行时仍可更改）</span>
+                            <select value={defaultBackfill.mode} className={selectClass}
+                                    onChange={event => changeDefaultBackfill(event.target.value as BackfillDefault['mode'])}>
+                                {BACKFILL_MODES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                            </select>
+                        </label>
+                    ) : (
+                        <label className="grid gap-1.5 sm:col-span-1">
+                            <span className={labelClass}>JSON 回填目标</span>
+                            <select value={jsonTarget || 'world_setting'} className={selectClass}
+                                    onChange={event => { setDirty(true); setJsonTarget(event.target.value as JsonImportTarget) }}>
+                                {JSON_TARGETS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                            </select>
+                        </label>
+                    )}
                     <label className="grid gap-1.5 sm:col-span-2">
                         <span className={labelClass}>模板说明</span>
                         <input value={description} className={fieldClass} placeholder="这个任务用来做什么（可选）"
@@ -357,7 +368,7 @@ export default function TemplateEditorSheet(p: Props) {
                         <span className={helperClass}>
                             {outputMode === 'json'
                                 ? '组装时会自动追加 JSON 输出契约；生成后可粘贴 JSON 导入素材树。'
-                                : '生成结果按纯文本粘贴回来填到章节或素材节点。'}
+                                : '生成结果按纯文本粘贴回来，写入章节、世界观设定或写作方法库。'}
                         </span>
                     </div>
                 </section>

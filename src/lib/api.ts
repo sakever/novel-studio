@@ -1,5 +1,5 @@
-import type {Chapter, Character, GeneratedCharacter, GeneratedCharactersResult, GeneratedSettings, Health, Memory, Project, Proposal, SearchResult} from './types'
-import type {MaterialNode, MaterialNodeDraft, PromptTemplate, PromptTemplateInput} from './prompt-workbench/types'
+import type {Chapter, Character, GeneratedCharacter, GeneratedCharactersResult, GeneratedSettings, Health, Memory, Methodology, Project, Proposal, SearchResult} from './types'
+import type {PromptTemplate, PromptTemplateInput} from './prompt-workbench/types'
 
 export const API = '/api'
 export const OFFLINE_MESSAGE = '无法连接 Novel Studio。请确认 Next.js 应用已启动，然后重试。'
@@ -113,32 +113,14 @@ export const api = {
         request<SearchResult[]>(`/projects/${projectId}/search`, {method: 'POST', body: JSON.stringify({query, limit})}),
     // 方法库（全局，存于数据库）
     listMethodologies: () =>
-        request<any[]>('/methodologies'),
+        request<Methodology[]>('/methodologies'),
     createMethodology: (data: Record<string, unknown>) =>
         request('/methodologies', {method: 'POST', body: JSON.stringify(data)}),
     patchMethodology: (id: string, patch: Record<string, unknown>) =>
         request(`/methodologies/${encodeURIComponent(id)}`, {method: 'PATCH', body: JSON.stringify(patch)}),
     deleteMethodology: (id: string) =>
         request(`/methodologies/${encodeURIComponent(id)}`, {method: 'DELETE'}),
-    // 提示词拼接工作台：素材树
-    listMaterials: (projectId: string) =>
-        request<MaterialNode[]>(`/projects/${projectId}/materials`),
-    createMaterial: (projectId: string, payload: {parent_id?: string | null; kind?: string; title: string; content?: string}) =>
-        request<MaterialNode>(`/projects/${projectId}/materials`, {method: 'POST', body: JSON.stringify(payload)}),
-    updateMaterial: (projectId: string, nodeId: string, payload: {
-        expected_revision: string; title?: string; kind?: string; content?: string; parent_id?: string | null
-    }) => request<MaterialNode>(`/projects/${projectId}/materials/${encodeURIComponent(nodeId)}`, {
-        method: 'PATCH', body: JSON.stringify(payload),
-    }),
-    deleteMaterial: (projectId: string, nodeId: string) =>
-        request<{deleted: boolean; deleted_count: number}>(`/projects/${projectId}/materials/${encodeURIComponent(nodeId)}`, {method: 'DELETE'}),
-    reorderMaterials: (projectId: string, payload: {parent_id: string | null; ordered_ids: string[]}) =>
-        request<{ok: boolean}>(`/projects/${projectId}/materials/reorder`, {method: 'POST', body: JSON.stringify(payload)}),
-    batchCreateMaterials: (projectId: string, payload: {target_parent_id: string | null; nodes: MaterialNodeDraft[]}) =>
-        request<{created_count: number; root_ids: string[]; nodes: MaterialNode[]}>(`/projects/${projectId}/materials/batch`, {
-            method: 'POST', body: JSON.stringify(payload),
-        }),
-    // 提示词拼接工作台：任务模板
+    // 提示词拼接工作台：任务模板（素材树由 <project>/<memory>/<methodology> 派生，不单独存储）
     listPromptTemplates: (projectId: string) =>
         request<PromptTemplate[]>(`/projects/${projectId}/prompt-templates`),
     createPromptTemplate: (projectId: string, payload: PromptTemplateInput) =>

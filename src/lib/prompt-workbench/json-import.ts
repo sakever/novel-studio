@@ -1,9 +1,17 @@
-import type {JsonFieldNode, MaterialNodeDraft} from './types'
+import type {GeneratedCharacter} from '../types'
+import type {JsonFieldNode} from './types'
 import {isPlainObject} from './validation'
 
 export type ValidationIssue = {path: string; message: string}
 export type JsonValidationResult = {errors: ValidationIssue[]; warnings: ValidationIssue[]}
-export type ImportPlanNode = MaterialNodeDraft
+export type ImportPlanNode = {
+    title: string
+    kind: string
+    content: string
+    children: ImportPlanNode[]
+    /** 原字段 key，用于回填到人物等结构化来源时的字段映射 */
+    fieldKey?: string
+}
 export type ImportPlanRoot = {tempId: string; label: string; node: ImportPlanNode}
 export type ImportPlan = {roots: ImportPlanRoot[]}
 
@@ -194,12 +202,12 @@ function mapFields(fields: JsonFieldNode[], obj: Record<string, unknown>, skipKe
         const title = titleOf(field)
 
         if (field.type === 'text' || field.type === 'string' || field.type === 'number' || field.type === 'boolean') {
-            result.push({title, kind, content: scalarText(value), children: []})
+            result.push({title, kind, content: scalarText(value), children: [], fieldKey: field.key})
             continue
         }
         if (field.type === 'object') {
             result.push({
-                title, kind, content: '',
+                title, kind, content: '', fieldKey: field.key,
                 children: isPlainObject(value) ? mapFields(field.children, value, null) : [],
             })
             continue
@@ -218,7 +226,7 @@ function mapFields(fields: JsonFieldNode[], obj: Record<string, unknown>, skipKe
                     children: mapFields(field.children, itemObj, usedTitleKey),
                 }
             })
-            result.push({title, kind, content: '', children})
+            result.push({title, kind, content: '', children, fieldKey: field.key})
             continue
         }
         if (Array.isArray(value)) {
@@ -226,10 +234,11 @@ function mapFields(fields: JsonFieldNode[], obj: Record<string, unknown>, skipKe
                 title, kind,
                 content: value.map(item => `- ${scalarText(item)}`).join('\n'),
                 children: [],
+                fieldKey: field.key,
             })
             continue
         }
-        result.push({title, kind, content: scalarText(value), children: []})
+        result.push({title, kind, content: scalarText(value), children: [], fieldKey: field.key})
     }
     return result
 }
@@ -252,6 +261,7 @@ export function buildImportPlan(schema: JsonFieldNode, value: unknown, titleFiel
             title,
             kind: rootKind,
             content: '',
+            fieldKey: schema.key,
             children: mapFields(topFields, obj, usedTitleKey),
         }
     }
@@ -275,6 +285,60 @@ export function countPlanNodes(nodes: ImportPlanNode[]): number {
     return nodes.reduce((sum, node) => sum + 1 + countPlanNodes(node.children), 0)
 }
 
-export function planToDrafts(roots: ImportPlanRoot[]): MaterialNodeDraft[] {
-    return roots.map(root => root.node)
+function nodeToText(node: ImportPlanNode): string {
+    const own = node.content.trim()
+    const nested = node.children.map(child => `${child.title}：${nodeToText(child)}`).join('\n')
+    return [own, nested].filter(Boolean).join('\n')
+}
+
+function renderPlanMarkdown(node: ImportPlanNode, level = 2): string {
+    const heading = `${'#'.repeat(Math.max(2, Math.min(6, level)))} ${node.title}`
+    const lines: string[] = [heading]
+    const own = node.content.trim()
+    if (own) lines.push(own)
+    for (const child of node.children) lines.push(renderPlanMarkdown(child, level + 1))
+    return lines.join('\n\n')
+}
+
+/** 把选中的 JSON 导入计划转换为可追加到 project.world_bible 的 Markdown 小节。 */
+export function worldSectionsFromPlan(roots: ImportPlanRoot[]): string {
+    return roots.map(root => renderPlanMarkdown(root.node, 2)).join('\n\n')
+}
+
+const ROLE_KEYS = new Set(['role', '身份', '身份定位', '角色', '定位'])
+const PROFILE_KEYS = new Set(['profile', '档案', '简介', '人物简介', '概述'])
+
+function looksLikeField(node: ImportPlanNode, keys: Set<string>, titles: string[]): boolean {
+    return Boolean(node.fieldKey && keys.has(node.fieldKey)) || titles.includes(node.title)
+}
+
+/**
+ * 把 JSON 导入计划映射为现有「人物与实体」的 GeneratedCharacter：
+ * - 根节点标题 → name
+ * - 身份/角色类字段 → role
+ * - 档案/简介类字段 → profile 开头正文
+ * - 其余字段 → profile 中的 Markdown 小节（人物页可编辑，素材树按标题解析展示）
+ */
+export function characterDraftsFromPlan(roots: ImportPlanRoot[]): GeneratedCharacter[] {
+    return roots.map(root => {
+        const children = root.node.children
+        const roleNode = children.find(child => looksLikeField(child, ROLE_KEYS, ['身份', '身份定位', '角色', '定位']))
+        const profileNode = children.find(child => looksLikeField(child, PROFILE_KEYS, ['档案', '简介', '人物简介', '概述']))
+        const rest = children.filter(child => child !== roleNode && child !== profileNode)
+        const role = roleNode ? nodeToText(roleNode).replace(/\s+/g, ' ').trim().slice(0, 60) : ''
+        const parts: string[] = []
+        if (profileNode) {
+            const intro = nodeToText(profileNode)
+            if (intro) parts.push(intro)
+        }
+        for (const child of rest) parts.push(renderPlanMarkdown(child, 2))
+        return {
+            name: root.node.title.trim().slice(0, 100),
+            role,
+            profile: parts.join('\n\n').slice(0, 20000),
+            aliases: [],
+            status: 'alive',
+            current_state: {},
+        }
+    })
 }

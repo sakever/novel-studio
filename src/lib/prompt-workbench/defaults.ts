@@ -89,6 +89,7 @@ export const DEFAULT_PROMPT_TEMPLATES: DefaultTemplateSeed[] = [
         title_field_key: null,
         output_instruction: '只输出续写的小说正文，不要重复已有正文，不要添加标题、说明或 Markdown 代码围栏。',
         default_backfill: {mode: 'chapter_body_append'},
+        json_target: null,
     },
     {
         builtinKey: 'optimize',
@@ -138,6 +139,7 @@ export const DEFAULT_PROMPT_TEMPLATES: DefaultTemplateSeed[] = [
         title_field_key: null,
         output_instruction: '只输出优化后的完整正文，不要输出修改说明、对比、标题或 Markdown 代码围栏。',
         default_backfill: {mode: 'chapter_body_replace'},
+        json_target: null,
     },
     {
         builtinKey: 'outline',
@@ -180,6 +182,7 @@ export const DEFAULT_PROMPT_TEMPLATES: DefaultTemplateSeed[] = [
         title_field_key: null,
         output_instruction: '请按以下结构只输出细纲，不要写正文：\n本章目标：一句话说清本章要完成什么\n关键节拍：\n1. 行动与结果\n2. 阻力与选择\n3. 转折或信息增量\n章末钩子：一句话写明收束或留给下一章的承接',
         default_backfill: {mode: 'chapter_outline_replace'},
+        json_target: null,
     },
     {
         builtinKey: 'consistency',
@@ -222,6 +225,7 @@ export const DEFAULT_PROMPT_TEMPLATES: DefaultTemplateSeed[] = [
         title_field_key: null,
         output_instruction: '按以下结构输出检查结果：\n## 阻断级错误\n## 高优先级问题\n## 中优先级问题\n## 文学表达建议\n每项尽量引用短句或描述具体段落位置，说明为什么是问题、建议如何处理。没有发现问题的层级写「未发现」。',
         default_backfill: {mode: 'none'},
+        json_target: null,
     },
     {
         builtinKey: 'character',
@@ -255,7 +259,8 @@ export const DEFAULT_PROMPT_TEMPLATES: DefaultTemplateSeed[] = [
         schema: CHARACTER_SCHEMA,
         title_field_key: 'name',
         output_instruction: '请直接输出 JSON 数组，不要输出解释、标题或 Markdown 代码围栏；每个对象的字段保持一致，不要输出 null。',
-        default_backfill: {mode: 'new_node', parentId: null, kind: '人物'},
+        default_backfill: {mode: 'none'},
+        json_target: 'character',
     },
     {
         builtinKey: 'setting',
@@ -289,6 +294,7 @@ export const DEFAULT_PROMPT_TEMPLATES: DefaultTemplateSeed[] = [
         schema: SETTING_SCHEMA,
         title_field_key: 'title',
         output_instruction: '请直接输出 JSON 对象，不要输出解释、标题或 Markdown 代码围栏；所有字段值使用字符串，不要输出 null。',
-        default_backfill: {mode: 'new_node', parentId: null, kind: '背景'},
+        default_backfill: {mode: 'none'},
+        json_target: 'world_setting',
     },
 ]

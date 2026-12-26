@@ -34,7 +34,7 @@ const template = (overrides: Partial<PromptTemplate> = {}): PromptTemplate => ({
         {id: 'materials', type: 'material', title: '素材', text: '【素材】', kinds: []},
     ],
     schema: null, title_field_key: null, output_instruction: '只输出正文。',
-    default_backfill: {mode: 'none'}, sort_order: 0,
+    default_backfill: {mode: 'none'}, json_target: null, sort_order: 0,
     created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z',
     ...overrides,
 })
@@ -78,6 +78,38 @@ test('组装顺序、子树排除、素材块首匹配与来源清单', () => {
     assert.ok(materialEntry?.sources?.some(source => source.path === '背景 / 场地'))
     assert.ok(!materialEntry?.sources?.some(source => source.path.includes('后院')))
     assert.equal(result.warnings.some(warning => warning.code === 'material_unmatched'), false)
+})
+
+test('素材块按渲染根自身 kind 匹配，混合文件夹不因后代命中被整块归类', () => {
+    const nodes = [
+        node('world', null, {title: '世界观设定', kind: '设定', content: '', sort_order: 0}),
+        node('style', 'world', {title: '文风档案', kind: '文风', content: '克制克制', sort_order: 0}),
+        node('bible', 'world', {title: '世界观规则', kind: '背景', content: '规则内容', sort_order: 1}),
+    ]
+    const tpl = template({
+        blocks: [
+            {id: 'methods', type: 'material', title: '方法', text: '【方法】', kinds: ['文风']},
+            {id: 'materials', type: 'material', title: '素材', text: '【素材】', kinds: []},
+        ],
+    })
+    const result = buildPrompt({
+        nodes, template: tpl, selection: {world: 'include'}, inputs: {},
+        chapters: [chapter], currentChapterId: 'c1',
+    })
+    const methods = result.entries.find(entry => entry.blockId === 'methods')
+    const materials = result.entries.find(entry => entry.blockId === 'materials')
+    assert.equal(methods?.included, false)
+    assert.equal(materials?.included, true)
+    assert.ok(materials?.sources?.some(source => source.nodeId === 'style' && source.path === '世界观设定 / 文风档案'))
+    assert.ok(result.prompt.indexOf('【方法】') === -1)
+    assert.ok(result.prompt.indexOf('【素材】') < result.prompt.indexOf('## 世界观设定'))
+
+    const split = buildPrompt({
+        nodes, template: tpl, selection: {style: 'include', bible: 'include'}, inputs: {},
+        chapters: [chapter], currentChapterId: 'c1',
+    })
+    assert.ok(split.entries.find(entry => entry.blockId === 'methods')?.sources?.some(source => source.nodeId === 'style'))
+    assert.ok(split.entries.find(entry => entry.blockId === 'materials')?.sources?.some(source => source.nodeId === 'bible'))
 })
 
 test('无兜底块时未命中素材进入未拼入警告，空输入与空文本块给出警告', () => {

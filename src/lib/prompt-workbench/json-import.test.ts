@@ -3,11 +3,12 @@ import assert from 'node:assert/strict'
 import type {JsonFieldNode} from './types'
 import {
     buildImportPlan,
+    characterDraftsFromPlan,
     countPlanNodes,
     extractJson,
     inferTitleFieldKey,
-    planToDrafts,
     validateJsonValue,
+    worldSectionsFromPlan,
 } from './json-import'
 
 const characterSchema: JsonFieldNode = {
@@ -103,10 +104,40 @@ test('buildImportPlan 按字段树生成节点，跳过标题字段并使用标�
     const meta = plan.roots[0].node.children.find(child => child.title === '其他')
     assert.deepEqual(meta?.children.map(child => [child.title, child.content]), [['年龄', '19'], ['在场', 'true']])
     assert.equal(plan.roots[1].node.title, '沈砚')
+    assert.equal(countPlanNodes([plan.roots[0].node]), 1 + countPlanNodes(plan.roots[0].node.children))
+})
 
-    const drafts = planToDrafts(plan.roots)
-    assert.equal(drafts.length, 2)
-    assert.equal(countPlanNodes(drafts), countPlanNodes(plan.roots.map(root => root.node)))
+test('characterDraftsFromPlan 映射到现有角色字段与 Markdown 档案', () => {
+    const plan = buildImportPlan(characterSchema, [{
+        name: '林舟', role: '航海学徒', background: '在旧港长大', tags: ['谨慎', '好奇'],
+        relations: [{name: '老周', note: '师父'}], meta: {age: 19, active: true},
+    }], 'name')
+    const [character] = characterDraftsFromPlan(plan.roots)
+    assert.equal(character.name, '林舟')
+    assert.equal(character.role, '航海学徒')
+    assert.ok(character.profile.includes('## 背景\n\n在旧港长大'))
+    assert.ok(character.profile.includes('## 语言风格') === false)
+    assert.ok(character.profile.includes('## 标签\n\n- 谨慎\n- 好奇'))
+    assert.ok(character.profile.includes('## 关系'))
+    assert.deepEqual(character.current_state, {})
+})
+
+test('worldSectionsFromPlan 生成可追加到 world_bible 的 Markdown 小节', () => {
+    const schema: JsonFieldNode = {
+        key: 'setting', label: '背景设定', type: 'object', description: '', required: false,
+        children: [
+            {key: 'title', label: '名称', type: 'string', description: '', required: true, children: []},
+            {key: 'overview', label: '概述', type: 'text', description: '', required: false, children: []},
+            {key: 'details', label: '细节', type: 'object', description: '', required: false, children: [
+                {key: 'rule', label: '规则', type: 'text', description: '', required: false, children: []},
+            ]},
+        ],
+    }
+    const plan = buildImportPlan(schema, {title: '后院', overview: '旧宅后院', details: {rule: '夜里不能点灯'}}, 'title')
+    const markdown = worldSectionsFromPlan(plan.roots)
+    assert.ok(markdown.startsWith('## 后院'))
+    assert.ok(markdown.includes('### 概述\n\n旧宅后院'))
+    assert.ok(markdown.includes('### 细节\n\n#### 规则\n\n夜里不能点灯'))
 })
 
 test('buildImportPlan 支持根对象与标题字段回退', () => {

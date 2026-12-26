@@ -93,6 +93,19 @@ function App() {
         localStorage.setItem(LAST_PROJECT_KEY, id)
     }, [])
 
+    /** 工作台回填修改了世界观设定/人物等来源后，同步 App 中的项目与记忆视图数据（不重置当前章节草稿）。 */
+    const syncWorkbenchSources = async () => {
+        if (!project) return
+        const [nextProject, nextMemory, nextProposals] = await Promise.all([
+            api.getProject(project.id), api.getMemory(project.id), api.getProposals(project.id),
+        ])
+        setProject(current => current && current.id === nextProject.id ? {...current, ...nextProject} : current)
+        setOriginalProject(current => current && current.id === nextProject.id ? {...current, ...nextProject} : current)
+        setProjects(prev => prev.map(item => item.id === nextProject.id ? {...item, ...nextProject} : item))
+        setMemory(nextMemory)
+        setProposals(nextProposals)
+    }
+
     useEffect(() => {
         loadProjects(localStorage.getItem(LAST_PROJECT_KEY) ?? undefined).then(() => setOffline(false)).catch(e => {
             if (isOfflineError(e)) setOffline(true); else flash(e.message, 'error')
@@ -527,7 +540,9 @@ function App() {
                             <PromptWorkbench key={project.id} project={project} chapters={chapters} chapter={chapter}
                                              busy={busy} dirty={dirty}
                                              onEditChapter={edits => setChapter(current => current ? {...current, ...edits} : current)}
-                                             onSaveChapter={saveChapter}/>
+                                             onSaveChapter={saveChapter}
+                                             onOpenView={next => { setView(next); setMobileNav(false) }}
+                                             onSourcesChanged={syncWorkbenchSources}/>
                         </div>
                     )}
                     {view === 'world' && (

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {DEFAULT_PROMPT_TEMPLATES} from './defaults'
-import {parseMaterialNodeDrafts, parseTemplateInput} from './validation'
+import {parseTemplateInput} from './validation'
 
 test('全部内置模板通过模板校验', () => {
     for (const seed of DEFAULT_PROMPT_TEMPLATES) {
@@ -35,13 +35,43 @@ test('模板校验拒绝重复输入 key、空块列表与非法默认回填', (
     assert.equal(badBackfill.ok, false)
 })
 
-test('JSON 模板校验字段树、重复 key 与标题字段', () => {
+test('旧版默认回填方式兼容映射到现有来源', () => {
+    const legacyNewNode = parseTemplateInput({
+        name: '旧模板', output_mode: 'text',
+        blocks: [{id: 'a', type: 'text', title: '', text: 'hello'}],
+        default_backfill: {mode: 'new_node', parentId: null, kind: '背景'},
+    })
+    assert.equal(legacyNewNode.ok, true)
+    if (legacyNewNode.ok) assert.deepEqual(legacyNewNode.value.default_backfill, {mode: 'new_world_setting'})
+
+    const legacyNodeReplace = parseTemplateInput({
+        name: '旧模板', output_mode: 'text',
+        blocks: [{id: 'a', type: 'text', title: '', text: 'hello'}],
+        default_backfill: {mode: 'node_content_replace', nodeId: 'mat_x'},
+    })
+    assert.equal(legacyNodeReplace.ok, true)
+    if (legacyNodeReplace.ok) assert.deepEqual(legacyNodeReplace.value.default_backfill, {mode: 'none'})
+})
+
+test('JSON 模板校验字段树、重复 key、标题字段与回填目标', () => {
     const block = {id: 'a', type: 'text', title: '', text: 'hello'}
-    const missingSchema = parseTemplateInput({name: 'x', output_mode: 'json', blocks: [block]})
+    const schema = {
+        key: 'item', label: '人物', type: 'object', description: '', required: false,
+        children: [{key: 'name', label: '姓名', type: 'string', description: '', required: true, children: []}],
+    }
+    const missingSchema = parseTemplateInput({name: 'x', output_mode: 'json', blocks: [block], json_target: 'character'})
     assert.equal(missingSchema.ok, false)
 
+    const missingTarget = parseTemplateInput({name: 'x', output_mode: 'json', blocks: [block], schema})
+    assert.equal(missingTarget.ok, false)
+    if (!missingTarget.ok) assert.ok(missingTarget.errors.some(error => error.includes('回填目标')))
+
+    const valid = parseTemplateInput({name: 'x', output_mode: 'json', blocks: [block], schema, json_target: 'character', title_field_key: 'name'})
+    assert.equal(valid.ok, true)
+    if (valid.ok) assert.equal(valid.value.json_target, 'character')
+
     const duplicateKeys = parseTemplateInput({
-        name: 'x', output_mode: 'json', blocks: [block],
+        name: 'x', output_mode: 'json', blocks: [block], json_target: 'world_setting',
         schema: {
             key: 'item', label: '人物', type: 'object', description: '', required: false,
             children: [
@@ -53,7 +83,7 @@ test('JSON 模板校验字段树、重复 key 与标题字段', () => {
     assert.equal(duplicateKeys.ok, false)
 
     const badTitle = parseTemplateInput({
-        name: 'x', output_mode: 'json', blocks: [block],
+        name: 'x', output_mode: 'json', blocks: [block], json_target: 'world_setting',
         schema: {
             key: 'item', label: '人物', type: 'object', description: '', required: false,
             children: [{key: 'age', label: '年龄', type: 'number', description: '', required: false, children: []}],
@@ -61,24 +91,4 @@ test('JSON 模板校验字段树、重复 key 与标题字段', () => {
         title_field_key: 'age',
     })
     assert.equal(badTitle.ok, false)
-})
-
-test('素材节点草稿校验标题、总节点数与嵌套深度', () => {
-    const ok = parseMaterialNodeDrafts([{title: '背景', kind: '  ', content: '内容', children: [{title: '后院'}]}])
-    assert.equal(ok.ok, true)
-    if (ok.ok) {
-        assert.equal(ok.value.count, 2)
-        assert.equal(ok.value.nodes[0].kind, '其他')
-    }
-
-    const missingTitle = parseMaterialNodeDrafts([{title: ' ', content: ''}])
-    assert.equal(missingTitle.ok, false)
-
-    const deep = parseMaterialNodeDrafts([{
-        title: '1', children: [{title: '2', children: [{title: '3'}]}],
-    }], 0, {maxDepth: 2})
-    assert.equal(deep.ok, false)
-
-    const tooMany = parseMaterialNodeDrafts([{title: '1', children: [{title: '2'}, {title: '3'}]}], 0, {maxNodes: 2})
-    assert.equal(tooMany.ok, false)
 })

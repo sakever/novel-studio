@@ -104,19 +104,6 @@ CREATE TABLE IF NOT EXISTS methodologies (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_proposals_approved_body
 ON memory_proposals(project_id, chapter_id)
 WHERE status='approved' AND body_fingerprint IS NOT NULL;
-CREATE TABLE IF NOT EXISTS material_nodes (
-  id TEXT PRIMARY KEY,
-  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-  parent_id TEXT REFERENCES material_nodes(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL DEFAULT '其他',
-  title TEXT NOT NULL,
-  content TEXT NOT NULL DEFAULT '',
-  sort_order INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_material_nodes_project_parent
-  ON material_nodes(project_id, parent_id, sort_order);
 CREATE TABLE IF NOT EXISTS prompt_templates (
   id TEXT PRIMARY KEY,
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -129,6 +116,7 @@ CREATE TABLE IF NOT EXISTS prompt_templates (
   title_field_key TEXT,
   output_instruction TEXT NOT NULL DEFAULT '',
   default_backfill_json TEXT NOT NULL DEFAULT '{"mode":"none"}',
+  json_target TEXT,
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -161,6 +149,7 @@ ensureColumn('memory_proposals', 'body_fingerprint', 'TEXT')
 ensureColumn('memory_proposals', 'is_demo', 'INTEGER NOT NULL DEFAULT 0')
 ensureColumn('memory_proposals', 'applied_snapshot_json', 'TEXT')
 ensureColumn('foreshadowings', 'updated_chapter', 'INTEGER')
+ensureColumn('prompt_templates', 'json_target', 'TEXT')
 
 export type SqlRow = Record<string, any>
 

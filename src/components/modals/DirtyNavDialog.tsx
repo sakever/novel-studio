@@ -4,22 +4,21 @@ import {Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle} from '@/
 type Props = {
     open: boolean
     dirty: boolean
-    hasPreview: boolean
     busy: boolean
     onStay: () => void
     onDiscard: () => void
     onSaveAndLeave: () => void
 }
 
-/** 离开当前章节/预览前的三选一确认：留下 / 放弃并离开 / 保存并离开 */
+/** 离开未保存章节/设定前的三选一确认：留下 / 放弃并离开 / 保存并离开 */
 export default function DirtyNavDialog(p: Props) {
     return <Dialog open={p.open} onOpenChange={open => !open && p.onStay()}>
         <DialogContent className="sm:max-w-md" onInteractOutside={e => e.preventDefault()}>
             <DialogHeader>
-                <DialogTitle className="font-serif">{p.dirty ? '保存当前章？' : '离开当前预览？'}</DialogTitle>
+                <DialogTitle className="font-serif">{p.dirty ? '保存当前修改？' : '离开当前页面？'}</DialogTitle>
             </DialogHeader>
             <p className="type-body text-muted-foreground">
-                {p.hasPreview ? '离开后会清除生成预览。' : '保存后可继续编辑。'}
+                离开前可以保存当前修改，或放弃修改后离开。
             </p>
             <DialogFooter className="mt-2 flex-col gap-2 sm:flex-col">
                 <div className="flex flex-wrap gap-2">

@@ -68,17 +68,6 @@ export type GeneratedSettings = {
     style_guide: string
 }
 
-export type Outline = { goal: string; beats: string[]; ending: string }
-export type Preview = {
-    chapterId: string;
-    field: 'outline' | 'body';
-    text: string;
-    outline?: Outline;
-    revision?: string;
-    label: string
-}
-export type EditorTab = 'basic' | 'outline' | 'body' | 'memory'
-
 export type Methodology = {
     id: string;
     title: string;

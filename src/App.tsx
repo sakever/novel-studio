@@ -2,19 +2,16 @@
 
 import {useCallback, useEffect, useRef, useState} from 'react'
 import {BookOpen, FilePlus2, Plus} from 'lucide-react'
-import {readDraftStream} from './draftStream'
 import {Toaster} from '@/components/ui/sonner'
 import {TooltipProvider} from '@/components/ui/tooltip'
 import {Button} from '@/components/ui/button'
 import {Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle} from '@/components/ui/empty'
-import {ResizableHandle, ResizablePanel, ResizablePanelGroup} from '@/components/ui/resizable'
 import {Sheet, SheetContent, SheetTitle} from '@/components/ui/sheet'
 import Sidebar from '@/components/layouts/Sidebar'
 import Topbar from '@/components/layouts/Topbar'
 import OfflineBanner from '@/components/layouts/OfflineBanner'
 import PageHeader from '@/components/composed/PageHeader'
-import ChapterDesk from '@/components/studio/ChapterDesk'
-import ChapterInfoRail from '@/components/studio/ChapterInfoRail'
+import PromptWorkbench from '@/components/prompt-workbench/PromptWorkbench'
 import WorldView from '@/components/world/WorldView'
 import CharactersView from '@/components/characters/CharactersView'
 import MemoryView from '@/components/memory/MemoryView'
@@ -25,8 +22,6 @@ import CharacterModal, {EMPTY_CHARACTER_FORM, type CharacterForm} from '@/compon
 import EntityModal, {EMPTY_ENTITY_FORM, type EntityForm} from '@/components/modals/EntityModal'
 import GenerateCharacterModal from '@/components/modals/GenerateCharacterModal'
 import GenerateSettingsModal from '@/components/modals/GenerateSettingsModal'
-import ReviewModal from '@/components/modals/ReviewModal'
-import PromptModal from '@/components/modals/PromptModal'
 import InputModal, {type InputModalState} from '@/components/modals/InputModal'
 import DirtyNavDialog from '@/components/modals/DirtyNavDialog'
 import ConflictDialog, {type ConflictInfo} from '@/components/modals/ConflictDialog'
@@ -35,9 +30,8 @@ import {api, isConflict, isOfflineError} from '@/lib/api'
 import {flash} from '@/lib/toast'
 import {formatNumber, rowsFromState, stateFromRows} from '@/lib/utils'
 import {useHotkeys} from '@/hooks/useHotkeys'
-import {useMediaQuery} from '@/hooks/useMediaQuery'
 import type {
-    Chapter, Character, EditorTab, Entity, GeneratedCharacter, GeneratedCharactersResult, GeneratedSettings, Health, Memory, ModalKey, Preview, Project, Proposal, SearchResult, ViewKey,
+    Chapter, Character, Entity, GeneratedCharacter, GeneratedCharactersResult, GeneratedSettings, Health, Memory, ModalKey, Project, Proposal, ViewKey,
 } from '@/lib/types'
 
 const LAST_PROJECT_KEY = 'novel-studio:lastProjectId'
@@ -51,14 +45,10 @@ function App() {
     const [chapter, setChapter] = useState<Chapter | null>(null)
     const [memory, setMemory] = useState<Memory | null>(null)
     const [proposals, setProposals] = useState<Proposal[]>([])
-    const [preview, setPreview] = useState<Preview | null>(null)
-    const stream = useRef<AbortController | null>(null)
     const inFlight = useRef(false)
     const [view, setView] = useState<ViewKey>('studio')
     const [busy, setBusy] = useState('')
     const [modal, setModal] = useState<ModalKey>(null)
-    const [reviewText, setReviewText] = useState('')
-    const [activeEditor, setActiveEditor] = useState<EditorTab>('outline')
     const [navigation, setNavigation] = useState<(() => void | Promise<void>) | null>(null)
     const [mobileNav, setMobileNav] = useState(false)
     const [offline, setOffline] = useState(false)
@@ -74,9 +64,6 @@ function App() {
     const [settingsPreview, setSettingsPreview] = useState<GeneratedSettings | null>(null)
     const [conflict, setConflict] = useState<ConflictInfo | null>(null)
     const [modelConfirm, setModelConfirm] = useState<ModelConfirmInfo | null>(null)
-    const [promptPreview, setPromptPreview] = useState<{system: string; user: string; model: string} | null>(null)
-    const [fillResult, setFillResult] = useState<{fragment: string; instruction: string} | null>(null)
-    const wideStudio = useMediaQuery('(min-width: 1280px)')
 
     const loadProjects = useCallback(async (preferredId?: string) => {
         const [p, h] = await Promise.all([api.listProjects(), api.health()])
@@ -110,7 +97,6 @@ function App() {
         loadProjects(localStorage.getItem(LAST_PROJECT_KEY) ?? undefined).then(() => setOffline(false)).catch(e => {
             if (isOfflineError(e)) setOffline(true); else flash(e.message, 'error')
         })
-        return () => stream.current?.abort()
     }, [loadProjects])
 
     const run = async (key: string, fn: () => Promise<void>) => {
@@ -174,7 +160,6 @@ function App() {
                     scope: `「${chapter.title}」在其他地方（可能是另一个浏览器标签页）保存过`,
                     localText: updates?.body ?? (body || (updates?.outline ?? (outline || title))),
                     onReload: async () => {
-                        setPreview(null)
                         await loadProject(project.id)
                     },
                 })
@@ -192,195 +177,41 @@ function App() {
     const navigate = (action: () => void | Promise<void>) => {
         if (inFlight.current) return
         const go = async () => {
-            setPreview(null);
             await action()
         }
-        if (dirty || worldDirty || preview) setNavigation(() => go)
+        if (dirty || worldDirty) setNavigation(() => go)
         else void run('navigate', go)
     }
 
     const chooseChapter = (next: Chapter) => navigate(() => {
         setChapter(next)
         setView('studio')
-        setActiveEditor(next.body ? 'body' : 'outline')
         setMobileNav(false)
     })
 
-    // ---------- 章纲 / 正文生成 ----------
+    // ---------- 章节创建 ----------
     const openChapterModal = () => navigate(() => setInputModal({
         type: 'chapter',
         value: `第 ${(chapters[chapters.length - 1]?.number ?? 0) + 1} 章`
     }))
-    const openOutlineModal = () => setInputModal({type: 'outline', value: ''})
     const openDemo = () => navigate(async () => {
         const demo = await api.openDemo()
         await loadProjects(demo.id)
-        setActiveEditor('outline')
         setView('studio')
     })
 
     const submitInputModal = () => {
         if (!project || !inputModal) return
-        if (inputModal.type === 'chapter') {
-            const title = inputModal.value.trim()
-            void run('create-chapter', async () => {
-                const created = await api.createChapter(project.id, title || '未命名章节')
-                setInputModal(null)
-                await loadProject(project.id)
-                setChapter(created)
-                setView('studio')
-                setActiveEditor('outline')
-                flash('章节已创建')
-            })
-            return
-        }
-        if (!chapter) return
-        const currentProject = project
-        const currentChapter = chapter
-        const instruction = inputModal.value.trim()
-        confirmModelCall(
-            '调用模型生成章纲？',
-            '将把项目设定、已批准记忆和你的剧情意图发送给模型生成章纲。生成的章纲先进入预览，采用后才会写入。',
-            '开始生成',
-            () => void run('outline', async () => {
-                const saved = await saveChapter()
-                const result = await api.generateOutline(currentProject.id, currentChapter.id, instruction)
-                setInputModal(null)
-                setPreview({
-                    chapterId: currentChapter.id,
-                    field: 'outline',
-                    text: '',
-                    outline: result.outline,
-                    revision: saved?.updated_at === result.source_revision ? result.source_revision : undefined,
-                    label: result.is_demo ? '演示章纲' : '章纲预览'
-                })
-                setActiveEditor('outline')
-            }),
-        )
-    }
-
-    // SSE 正文生成：delta 先进缓冲，每 120ms 批量刷新到 state，避免长文每字重渲染
-    const generateDraft = () => confirmModelCall(
-        '调用模型生成正文？',
-        '将把项目设定、已批准记忆和本章章纲发送给模型，流式生成正文预览，可能耗时较长。生成期间可随时停止，采用后才会写入正文。',
-        '开始生成',
-        () => run('draft', async () => {
-            if (!project || !chapter) return
-            const saved = await saveChapter()
-            const controller = new AbortController()
-            stream.current = controller
-            setActiveEditor('body')
-            setPreview({chapterId: chapter.id, field: 'body', text: '', label: '正在生成正文…'})
-            let buffered = ''
-            const flush = () => {
-                if (!buffered) return
-                const add = buffered
-                buffered = ''
-                setPreview(current => current && {...current, text: current.text + add})
-            }
-            const timer = window.setInterval(flush, 120)
-            try {
-                const response = await fetch(
-                    `/api/projects/${project.id}/chapters/${chapter.id}/generate-draft-stream`, {
-                        method: 'POST',
-                        headers: {'Content-Type': 'application/json'},
-                        body: '{}',
-                        signal: controller.signal,
-                    })
-                const result = await readDraftStream(response, text => {
-                    if (!controller.signal.aborted) buffered += text
-                })
-                flush()
-                if (!controller.signal.aborted) setPreview(current => current && {
-                    ...current,
-                    revision: saved?.updated_at === result.source_revision ? result.source_revision : undefined,
-                    label: result.is_demo ? '演示正文' : '正文预览',
-                })
-            } catch (error) {
-                flush()
-                setPreview(current => current && {
-                    ...current,
-                    label: controller.signal.aborted ? '已停止，可复制已生成片段' : '生成中断，可复制已生成片段'
-                })
-                if (!controller.signal.aborted) throw error
-            } finally {
-                window.clearInterval(timer)
-                stream.current = null
-            }
-        }),
-    )
-
-    // 采用预览：仅当预览属于当前章、修订版本一致且无未保存修改时写入（不变量）
-    const adoptPreview = () => run('adopt', async () => {
-        if (!chapter || !preview || preview.chapterId !== chapter.id || preview.revision !== chapter.updated_at || dirty) return
-        const value = preview.outline ? JSON.stringify(preview.outline) : preview.text
-        await saveChapter(preview.field === 'outline' ? {outline: value} : {body: value, status: 'draft'})
-        setPreview(null)
-        flash('已采用并保存')
-    })
-
-    const review = () => confirmModelCall(
-        '调用模型审查本章？',
-        '将把本章正文及相关设定发送给模型做一致性审稿，结果只在弹窗中展示，不会自动修改正文。',
-        '开始审查',
-        () => run('review', async () => {
-            if (!project || !chapter) return
-            await saveChapter()
-            const result = await api.review(project.id, chapter.id)
-            setReviewText(result.review + (result.warnings.length
-                ? '\n\n## 规则检查提示\n' + result.warnings.map(w => `- [${w.level}] ${w.message}`).join('\n')
-                : '\n\n规则检查未发现已编码的高风险问题。'))
-            setModal('review')
-        }),
-    )
-
-    const extractMemory = () => confirmModelCall(
-        '调用模型提取本章记忆？',
-        '将把本章正文发送给模型提取摘要、事件、伏笔与人物状态。结果会作为待审核提案保存，需你批准后才会写入正式记忆。',
-        '开始提取',
-        () => run('memory', async () => {
-            if (!project || !chapter) return
-            await saveChapter()
-            const result = await api.extractMemory(project.id, chapter.id)
+        if (inputModal.type !== 'chapter') return
+        const title = inputModal.value.trim()
+        void run('create-chapter', async () => {
+            const created = await api.createChapter(project.id, title || '未命名章节')
+            setInputModal(null)
             await loadProject(project.id)
-            flash(result.is_demo ? '演示记忆待确认' : '本章记忆待确认')
-            setActiveEditor('memory')
-        }),
-    )
-
-    // ---------- 入参预览 / 片段填充 ----------
-    const viewPrompt = () => run('prompt', async () => {
-        if (!project || !chapter) return
-        await saveChapter()
-        const result = await api.draftPrompt(project.id, chapter.id, {target_words: 2500})
-        setPromptPreview(result)
-    })
-
-    const fillFragment = () => confirmModelCall(
-        '调用模型填充 {} 片段？',
-        '将把本章正文和 {} 占位片段发送给模型补写。结果会先展示在片段补写区，回填并保存后才会写入正文。',
-        '开始补写',
-        () => run('fill', async () => {
-            if (!project || !chapter) return
-            await saveChapter()
-            const result = await api.fillFragment(project.id, chapter.id, {body: chapter.body})
-            setFillResult(result)
-            setActiveEditor('body')
-        }),
-    )
-
-    const applyFill = () => {
-        if (!chapter || !fillResult) return
-        const next = chapter.body.replace(/\{[\s\S]*?\}/, fillResult.fragment)
-        setChapter({...chapter, body: next})
-        setFillResult(null)
-        flash('片段已回填到正文，记得保存（Ctrl+S）')
-    }
-
-    const copyFill = async () => {
-        if (!fillResult) return
-        await navigator.clipboard.writeText(fillResult.fragment)
-        flash('片段已复制')
+            setChapter(created)
+            setView('studio')
+            flash('章节已创建')
+        })
     }
 
     const deleteProject = (id: string) => run('delete-project', async () => {
@@ -400,7 +231,6 @@ function App() {
                     scope: '这条提案对应的是旧版正文。正文在提取后被改动过，需要重新提取记忆',
                     localText: chapter?.body || '',
                     onReload: async () => {
-                        setPreview(null)
                         await loadProject(project.id)
                     },
                 })
@@ -605,23 +435,13 @@ function App() {
         flash('已应用生成设定到当前页面，检查后点击「保存设定」')
     }
 
-    const onSearch = async (query: string) => {
-        if (!project) return []
-        return api.search(project.id, query)
-    }
-
     // ---------- 全局交互 ----------
-    const confirmed = proposals.some(p => p.chapter_id === chapter?.id && p.status === 'approved')
-    const adoptReady = !!preview && !!chapter && preview.chapterId === chapter.id
-        && preview.revision === chapter.updated_at && !dirty && !busy
-        && (preview.field === 'outline' || !!preview.text.trim())
     useHotkeys([
         {
             combo: 'mod+s', handler: () => {
                 if (view === 'studio' && dirty && !busy && chapter) void saveAndFlash()
             }
         },
-        {combo: 'mod+enter', handler: () => adoptReady && adoptPreview()},
         {
             combo: 'escape', handler: () => {
                 if (modelConfirm) return
@@ -651,63 +471,15 @@ function App() {
                                                         replacesConfirmed={proposals.some(item => item.chapter_id === p.chapter_id && item.status === 'approved' && item.id !== p.id)}
                                                         onApprove={approveProposal} onReject={rejectProposal}/>
 
-    const chooseSearchResult = (r: SearchResult) => {
-        const found = chapters.find(c => c.id === r.chapter_id)
-            || (r.chapter_number != null ? chapters.find(c => c.number === r.chapter_number) : undefined)
-        if (found && found.id !== chapter?.id) chooseChapter(found)
-    }
-
     const studioHeader = project ? <PageHeader className="mb-4 shrink-0" eyebrow="CREATIVE WORKSPACE" title={project.title}
         description={<>{chapters.length} 章 · {formatNumber(totalWordCount)} 字 · 目标完成 {percent}%</>}
         action={<Button variant="outline" onClick={openChapterModal}><FilePlus2 size={16}/>新建章节</Button>}/> : null
-
-    const studioMain = <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
-        {chapter ? (
-            <ChapterDesk chapter={chapter} preview={preview} busy={busy} dirty={dirty}
-                         confirmed={confirmed} tab={activeEditor} onTab={setActiveEditor}
-                         onEdit={edits => setChapter({...chapter, ...edits})}
-                         onPreview={setPreview} onSave={saveAndFlash} onAdopt={adoptPreview}
-                         onStop={() => stream.current?.abort()} onOutline={openOutlineModal}
-                         onDraft={generateDraft} onReview={review} onExtract={extractMemory}
-                         onFill={fillFragment}
-                         proposals={pendingProposals.filter(p => p.chapter_id === chapter.id).map(proposalCard)}
-                         onNext={() => {
-                             const next = chapters.find(c => c.number > chapter.number)
-                             if (next) chooseChapter(next); else openChapterModal()
-                         }}/>
-        ) : (
-            <Empty className="flex-1 border border-dashed border-line">
-                <EmptyHeader>
-                    <EmptyMedia variant="icon"><BookOpen size={20}/></EmptyMedia>
-                    <EmptyTitle>故事从第一章开始</EmptyTitle>
-                    <EmptyDescription>先写下第一个冲突，其他设定可以随时补充。</EmptyDescription>
-                </EmptyHeader>
-                <EmptyContent>
-                    <Button onClick={openChapterModal}><Plus size={16}/>新建第一章</Button>
-                </EmptyContent>
-            </Empty>
-        )}
-    </div>
-
-    const studioRail = chapter ? <div className="w-full space-y-4">
-        <ChapterInfoRail chapter={chapter} project={project} busy={busy}
-                         confirmed={confirmed}
-                         pendingCount={pendingProposals.filter(p => p.chapter_id === chapter.id).length}
-                         onOutline={openOutlineModal}
-                         onDraft={generateDraft} onReview={review}
-                         onExtract={extractMemory}
-                         onViewPrompt={viewPrompt} onFill={fillFragment}
-                         fillResult={fillResult}
-                         onApplyFill={applyFill} onCopyFill={copyFill}
-                         onSearch={onSearch} onChooseSearchResult={chooseSearchResult}/>
-    </div> : null
 
     const sidebarProps = {
         projects, project, chapters, chapterId: chapter?.id, view, pendingProposals: pendingProposals.length,
         onSelectProject: (id: string) => navigate(async () => {
             await loadProject(id)
             setView('studio')
-            setActiveEditor('outline')
             setMobileNav(false)
         }),
         onNewProject: () => navigate(() => setModal('project')),
@@ -727,7 +499,7 @@ function App() {
             <main className="flex min-w-0 flex-1 flex-col overflow-y-auto">
                 <Topbar view={view} health={health} project={project} chapter={chapter} offline={offline}
                         dirty={dirty} busy={busy}
-                        onHelp={() => flash('建议流程：项目设定 → 章纲 → 正文 → 审稿 → 提取并审核记忆。快捷键：Ctrl+S 保存，Ctrl+Enter 采用预览。', 'info')}
+                        onHelp={() => flash('提示词工作台：选任务模板 → 勾选素材/填写输入 → 复制提示词到网页 AI → 粘贴结果回填。快捷键：Ctrl+S 保存当前章节。', 'info')}
                         onOpenNav={() => setMobileNav(true)}
                         onNewChapter={openChapterModal}
                         onSave={() => void saveAndFlash()}/>
@@ -749,31 +521,15 @@ function App() {
                         </EmptyContent>
                     </Empty>
                 </div> : <>
-                    {view === 'studio' && (wideStudio ? (
-                        <div className="mx-auto flex h-[calc(100dvh-4rem)] w-full max-w-[1680px] flex-col overflow-hidden px-4 py-5 lg:px-7">
+                    {view === 'studio' && project && (
+                        <div className="mx-auto flex h-[calc(100dvh-4rem)] w-full max-w-[1680px] flex-col gap-4 overflow-hidden px-4 py-5 lg:px-7">
                             {studioHeader}
-                            <div className="flex min-h-0 flex-1 gap-4">
-                                {chapter && studioRail ? (
-                                    <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
-                                        <ResizablePanel defaultSize="74%" minSize="55%" className="flex h-full min-h-0 min-w-0 flex-col">
-                                            {studioMain}
-                                        </ResizablePanel>
-                                        <ResizableHandle withHandle className="mx-3 my-2 bg-transparent after:bg-transparent"/>
-                                        <ResizablePanel defaultSize="26%" minSize="260px" maxSize="420px"
-                                                         className="h-full min-h-0 overflow-y-auto pb-1 pl-0.5 pr-1">
-                                            {studioRail}
-                                        </ResizablePanel>
-                                    </ResizablePanelGroup>
-                                ) : studioMain}
-                            </div>
+                            <PromptWorkbench key={project.id} project={project} chapters={chapters} chapter={chapter}
+                                             busy={busy} dirty={dirty}
+                                             onEditChapter={edits => setChapter(current => current ? {...current, ...edits} : current)}
+                                             onSaveChapter={saveChapter}/>
                         </div>
-                    ) : (
-                        <div className="mx-auto flex w-full max-w-[1680px] flex-col gap-5 px-4 py-5 lg:px-7">
-                            {studioHeader}
-                            {studioMain}
-                            {studioRail}
-                        </div>
-                    ))}
+                    )}
                     {view === 'world' && (
                         <WorldView project={project} busy={busy} worldDirty={worldDirty}
                                    onEdit={patch => setProject({...project, ...patch})}
@@ -808,7 +564,7 @@ function App() {
             </SheetContent>
         </Sheet>
 
-        <DirtyNavDialog open={!!navigation} dirty={dirty || worldDirty} hasPreview={!!preview} busy={!!busy}
+        <DirtyNavDialog open={!!navigation} dirty={dirty || worldDirty} busy={!!busy}
                         onStay={() => setNavigation(null)}
                         onDiscard={() => run('navigate', async () => {
                             setChapter(original ?? null)
@@ -854,10 +610,6 @@ function App() {
                                 onQuery={setGenQuery} onInstruction={setGenInstruction}
                                 onCancel={closeGenerateCharacter} onSubmit={generateCharacters}
                                 onReset={() => setCharacterPreview(null)} onSave={saveGeneratedCharacters}/>
-        <ReviewModal open={modal === 'review'} reviewText={reviewText} onCancel={() => setModal(null)}/>
-        <PromptModal open={!!promptPreview} model={promptPreview?.model || ''}
-                     system={promptPreview?.system || ''} user={promptPreview?.user || ''}
-                     onCancel={() => setPromptPreview(null)}/>
         <InputModal state={inputModal} busy={busy}
                     onValue={value => setInputModal(current => current && {...current, value})}
                     onCancel={() => setInputModal(null)} onSubmit={submitInputModal}/>

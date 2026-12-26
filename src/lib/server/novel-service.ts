@@ -2,6 +2,8 @@ import {createHash, randomUUID} from 'node:crypto'
 import {existsSync, readFileSync, mkdirSync, writeFileSync, readdirSync, unlinkSync, rmSync} from 'node:fs'
 import path from 'node:path'
 import {DATA_DIR, PROJECTS_DIR, all, one, run, transaction, type SqlRow} from './db'
+import {ApiFault} from './api-fault'
+import {dispatchWorkbenchApi} from './workbench-service'
 import {analyzeQuery, searchProject} from './search'
 import type {GeneratedCharacter, SearchResult} from '../types'
 
@@ -19,11 +21,7 @@ const fromJson = <T, >(value: string | null | undefined, fallback: T): T => {
 const wordCount = (text: string) => (text || '').replace(/\s+/g, '').length
 const isDemoBody = '雾潮封港的前夜，林舟在旧灯塔找到了铜钥匙。守塔人告诉他，钥匙能打开档案室。铜面上刻着一只闭眼的海鸟，和失踪船长留下的徽记一模一样。'
 
-export class ApiFault extends Error {
-    constructor(message: string, public status = 400) {
-        super(message)
-    }
-}
+export {ApiFault} from './api-fault'
 
 function fail(message: string, status = 400): never {
     throw new ApiFault(message, status)
@@ -1063,6 +1061,8 @@ export async function dispatchApi(method: string, segments: string[], body: any 
         })
         return {status: 'ok', model: LLM_MODEL, reply}
     }
+    const workbenchResult = await dispatchWorkbenchApi(verb, segments, body)
+    if (workbenchResult !== undefined) return workbenchResult
     if (route === 'methodologies' && verb === 'GET') return listMethodologies()
     if (route === 'methodologies' && verb === 'POST') {
         const title = requireString(body.title).trim()

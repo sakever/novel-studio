@@ -26,6 +26,8 @@ type Props = {
     onEditChapter: (patch: Partial<Chapter>) => void
     onSaveChapter: (updates?: Partial<Chapter>) => Promise<Chapter | null | undefined>
     onOpenView: (view: ViewKey) => void
+    onExtract: () => void
+    memoryConfirmed: boolean
     onSourcesChanged: () => Promise<void>
 }
 
@@ -55,7 +57,7 @@ function readWorkspace(projectId: string): StoredWorkspace {
  * 这里只维护用户的任务模板、当前勾选与输入，以及文本/JSON 回填。
  */
 export default function PromptWorkbench({
-    project, chapters, chapter, busy, dirty, onEditChapter, onSaveChapter, onOpenView, onSourcesChanged,
+    project, chapters, chapter, busy, dirty, onEditChapter, onSaveChapter, onOpenView, onExtract, memoryConfirmed, onSourcesChanged,
 }: Props) {
     const [sourceProject, setSourceProject] = useState<Project | null>(null)
     const [memory, setMemory] = useState<Memory | null>(null)
@@ -423,7 +425,8 @@ export default function PromptWorkbench({
 
         {studioMode === 'write' ? (
             <ChapterWritingDesk chapter={chapter} busy={busy} dirty={dirty}
-                                onEdit={onEditChapter} onSave={onSaveChapter}/>
+                                onEdit={onEditChapter} onSave={onSaveChapter}
+                                onExtract={onExtract} memoryConfirmed={memoryConfirmed}/>
         ) : assembleContent}
 
         <TemplateEditorSheet open={!!templateEditor}

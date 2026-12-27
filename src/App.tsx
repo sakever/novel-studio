@@ -259,6 +259,21 @@ function App() {
         flash('已丢弃提案')
     })
 
+    const extractMemory = () => confirmModelCall(
+        '调用模型提取本章记忆？',
+        '将把本章正文发送给模型提取摘要、事件、伏笔与人物状态。结果会作为待审核提案保存，需你批准后才会写入正式记忆。',
+        '开始提取',
+        () => run('memory', async () => {
+            if (!project || !chapter) return
+            await saveChapter()
+            const result = await api.extractMemory(project.id, chapter.id)
+            await loadProject(project.id)
+            flash(result.is_demo ? '演示记忆待确认' : '本章记忆待确认')
+            setView('memory')
+            setMobileNav(false)
+        }),
+    )
+
     // ---------- 记忆手动编辑 ----------
     const reloadMemory = useCallback(async () => {
         if (!project) return
@@ -469,6 +484,7 @@ function App() {
     const percent = project ? Math.min(100, Math.round(((project.total_words || 0) / (project.target_words || 1)) * 100)) : 0
     const totalWordCount = project?.total_words || chapters.reduce((n, c) => n + (c.word_count || 0), 0)
     const pendingProposals = proposals.filter(p => p.status === 'pending')
+    const chapterMemoryConfirmed = !!chapter && proposals.some(p => p.chapter_id === chapter.id && p.status === 'approved')
 
     const proposalCard = (p: Proposal) => <ProposalCard key={p.id} proposal={p} chapters={chapters} project={project}
                                                         busy={busy} dirty={dirty}
@@ -533,6 +549,8 @@ function App() {
                                              onEditChapter={edits => setChapter(current => current ? {...current, ...edits} : current)}
                                              onSaveChapter={saveChapter}
                                              onOpenView={next => { setView(next); setMobileNav(false) }}
+                                             onExtract={extractMemory}
+                                             memoryConfirmed={chapterMemoryConfirmed}
                                              onSourcesChanged={syncWorkbenchSources}/>
                         </div>
                     )}

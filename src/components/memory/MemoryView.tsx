@@ -345,7 +345,7 @@ export default function MemoryView(p: Props) {
                     <p className="m-0 type-caption text-muted-foreground">
                         {pending > 0
                             ? `有 ${pending} 条提案等待确认或丢弃。未批准的提案不会更新人物状态、事件账本或伏笔索引。`
-                            : '当前没有待审核提案。正文完成后可在创作工作台提取记忆提案，再逐项确认。'}
+                            : '当前没有待审核提案。正文完成后可在写作台点击「提取记忆」生成提案，再逐项确认。'}
                     </p>
                     <Button className="mt-3 w-full" size="sm" onClick={p.onGoStudio}>前往当前章节 →</Button>
                     <div className="my-3.5 h-px bg-line"/>

@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {Check, FileText, ListTree} from 'lucide-react'
+import {Check, FileText, ListTree, Sparkles} from 'lucide-react'
 import {Button} from '@/components/ui/button'
 import {Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle} from '@/components/ui/empty'
 import {isConflict} from '@/lib/api'
@@ -14,6 +14,8 @@ type Props = {
     dirty: boolean
     onEdit: (patch: Partial<Chapter>) => void
     onSave: () => Promise<Chapter | null | undefined>
+    onExtract: () => void
+    memoryConfirmed: boolean
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -23,7 +25,7 @@ const STATUS_LABEL: Record<string, string> = {
 const editorClass = 'rounded-md border border-line/70 bg-background/30 outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-50'
 
 /** 章节写作台：左侧章纲、右侧正文并排编辑；沿用 App 的修订版本检查与冲突处理。 */
-export default function ChapterWritingDesk({chapter, busy, dirty, onEdit, onSave}: Props) {
+export default function ChapterWritingDesk({chapter, busy, dirty, onEdit, onSave, onExtract, memoryConfirmed}: Props) {
     const [saving, setSaving] = useState(false)
     const disabled = !!busy || saving
 
@@ -68,6 +70,12 @@ export default function ChapterWritingDesk({chapter, busy, dirty, onEdit, onSave
             </div>
             <div className="flex shrink-0 items-center gap-3">
                 {dirty && <span className="type-caption text-amber">未保存</span>}
+                <Button type="button" size="sm" variant="outline"
+                        disabled={disabled || !chapter.body.trim()}
+                        title={!chapter.body.trim() ? '先写出章节正文，再提取记忆' : undefined}
+                        onClick={onExtract}>
+                    <Sparkles size={14}/>{busy === 'memory' ? '提取中…' : memoryConfirmed ? '重新提取记忆' : '提取记忆'}
+                </Button>
                 <Button type="button" size="sm" variant="outline" disabled={disabled || !dirty} onClick={() => void save()}>
                     <Check size={14}/>{saving ? '保存中…' : '保存章节'}
                 </Button>
@@ -109,7 +117,7 @@ export default function ChapterWritingDesk({chapter, busy, dirty, onEdit, onSave
                                   placeholder="直接写作，或把网页 AI 生成的正文回填到这里。"
                                   onChange={event => onEdit({body: event.target.value})}/>
                         <p className="mt-2 type-caption text-muted-foreground">
-                            保存沿用现有章节保存接口与修订版本检查；修改未保存时不能向本章回填。
+                            保存沿用现有章节保存接口与修订版本检查；修改未保存时不能向本章回填。提取记忆前会自动保存当前章节，结果作为待审核提案进入记忆中心。
                         </p>
                     </div>
                 </div>

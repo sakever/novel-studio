@@ -152,10 +152,6 @@ function App() {
     const original = chapters.find(c => c.id === chapter?.id)
     const dirty = !!chapter && !!original
         && ['title', 'outline', 'body'].some(key => chapter[key as 'title' | 'outline' | 'body'] !== original[key as 'title' | 'outline' | 'body'])
-    const worldDirty = !!project && !!originalProject
-        && (['title', 'genre', 'platform', 'premise', 'world_bible', 'style_guide', 'story_outline'] as const)
-            .some(key => project[key] !== originalProject[key])
-        || (!!project && !!originalProject && project.target_words !== originalProject.target_words)
 
     const saveChapter = async (updates?: Partial<Chapter>): Promise<Chapter | null | undefined> => {
         if (!project || !chapter) return
@@ -192,7 +188,7 @@ function App() {
         const go = async () => {
             await action()
         }
-        if (dirty || worldDirty) setNavigation(() => go)
+        if (dirty) setNavigation(() => go)
         else void run('navigate', go)
     }
 
@@ -292,19 +288,6 @@ function App() {
     const updateKnowledge = (id: string, patch: Record<string, unknown>) =>
         editMemory(projectId => api.updateKnowledge(projectId, id, patch))
     const deleteKnowledge = (id: string) => editMemory(projectId => api.deleteKnowledge(projectId, id))
-
-    const saveProjectSettings = () => run('save-project', async () => {
-        if (!project) return
-        const updated = await api.updateProject(project.id, {
-            title: project.title, genre: project.genre, platform: project.platform,
-            target_words: project.target_words, premise: project.premise,
-            world_bible: project.world_bible, style_guide: project.style_guide, story_outline: project.story_outline,
-        })
-        setProject(updated)
-        setOriginalProject(updated)
-        setProjects(prev => prev.map(p => p.id === updated.id ? {...p, ...updated} : p))
-        flash('设定已保存到本地')
-    })
 
     // ---------- 人物 / 实体 ----------
     const openCharacterEditor = (c?: Character) => {
@@ -429,11 +412,6 @@ function App() {
                 const result = await api.generateSettings(project.id, {
                     idea: settingsIdea.trim(),
                     instruction: settingsInstruction.trim(),
-                    current: {
-                        title: project.title, genre: project.genre, platform: project.platform,
-                        premise: project.premise, world_bible: project.world_bible,
-                        story_outline: project.story_outline, style_guide: project.style_guide,
-                    },
                 })
                 setSettingsPreview(result.settings)
                 flash(result.is_demo ? '已生成演示设定，请确认或修改后应用' : '设定候选已生成，请确认或修改后应用')
@@ -442,10 +420,23 @@ function App() {
     }
     const applySettings = (patch: Partial<Project>) => {
         if (!project) return
-        setProject({...project, ...patch})
-        setSettingsPreview(null)
-        setModal(null)
-        flash('已应用生成设定到当前页面，检查后点击「保存设定」')
+        const meta: Partial<Project> = {}
+        if (patch.title !== undefined) meta.title = patch.title
+        if (patch.genre !== undefined) meta.genre = patch.genre
+        if (patch.platform !== undefined) meta.platform = patch.platform
+        const sections: Array<{category: string; markdown: string}> = []
+        if (patch.premise !== undefined) sections.push({category: 'basic', markdown: patch.premise || ''})
+        if (patch.world_bible !== undefined) sections.push({category: 'rules', markdown: patch.world_bible || ''})
+        if (patch.story_outline !== undefined) sections.push({category: 'outline', markdown: patch.story_outline || ''})
+        if (patch.style_guide !== undefined) sections.push({category: 'style', markdown: patch.style_guide || ''})
+        void run('apply-settings', async () => {
+            if (Object.keys(meta).length) await api.updateProject(project.id, meta)
+            if (sections.length) await api.importWorldSettings(project.id, sections)
+            await loadProject(project.id)
+            setSettingsPreview(null)
+            setModal(null)
+            flash('已应用生成设定并写入世界观设定')
+        })
     }
 
     // ---------- 全局交互 ----------
@@ -465,14 +456,14 @@ function App() {
 
     // 有未保存内容（章节或设定）时，关闭/刷新页面前提醒
     useEffect(() => {
-        if (!dirty && !worldDirty) return
+        if (!dirty) return
         const guard = (e: BeforeUnloadEvent) => {
             e.preventDefault()
             e.returnValue = ''
         }
         window.addEventListener('beforeunload', guard)
         return () => window.removeEventListener('beforeunload', guard)
-    }, [dirty, worldDirty])
+    }, [dirty])
 
     // ---------- 渲染 ----------
     const percent = project ? Math.min(100, Math.round(((project.total_words || 0) / (project.target_words || 1)) * 100)) : 0
@@ -546,10 +537,9 @@ function App() {
                         </div>
                     )}
                     {view === 'world' && (
-                        <WorldView project={project} busy={busy} worldDirty={worldDirty}
-                                   onEdit={patch => setProject({...project, ...patch})}
-                                   onSave={saveProjectSettings}
-                                   onGenerate={openGenerateSettings}/>
+                        <WorldView project={project} worldSettings={memory?.world_settings || []}
+                                   busy={busy} onGenerate={openGenerateSettings}
+                                   onReload={() => loadProject(project.id)}/>
                     )}
                     {view === 'characters' && (
                         <CharactersView memory={memory} onEditCharacter={openCharacterEditor}
@@ -579,27 +569,15 @@ function App() {
             </SheetContent>
         </Sheet>
 
-        <DirtyNavDialog open={!!navigation} dirty={dirty || worldDirty} busy={!!busy}
+        <DirtyNavDialog open={!!navigation} dirty={dirty} busy={!!busy}
                         onStay={() => setNavigation(null)}
                         onDiscard={() => run('navigate', async () => {
                             setChapter(original ?? null)
-                            setProject(originalProject)
                             await navigation?.()
                             setNavigation(null)
                         })}
                         onSaveAndLeave={() => run('navigate', async () => {
                             await saveChapter()
-                            if (worldDirty && project) {
-                                const updated = await api.updateProject(project.id, {
-                                    title: project.title, genre: project.genre, platform: project.platform,
-                                    target_words: project.target_words, premise: project.premise,
-                                    world_bible: project.world_bible, style_guide: project.style_guide,
-                                    story_outline: project.story_outline,
-                                })
-                                setProject(updated)
-                                setOriginalProject(updated)
-                                setProjects(prev => prev.map(p => p.id === updated.id ? {...p, ...updated} : p))
-                            }
                             await navigation?.()
                             setNavigation(null)
                         })}/>
@@ -609,7 +587,7 @@ function App() {
                       onForm={patch => setProjectForm({...projectForm, ...patch})}
                       onCancel={() => setModal(null)} onSubmit={() => createProject(false)}
                       onCreateAndGenerate={() => createProject(true)}/>
-        {project && <GenerateSettingsModal project={project} open={modal === 'generate-settings'} busy={busy}
+        {project && <GenerateSettingsModal project={project} worldSettings={memory?.world_settings || []} open={modal === 'generate-settings'} busy={busy}
                                            idea={settingsIdea} instruction={settingsInstruction} preview={settingsPreview}
                                            onIdea={setSettingsIdea} onInstruction={setSettingsInstruction}
                                            onCancel={closeGenerateSettings} onSubmit={generateSettings}

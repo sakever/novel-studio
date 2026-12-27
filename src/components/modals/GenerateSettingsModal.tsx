@@ -6,7 +6,7 @@ import {Button} from '@/components/ui/button'
 import {Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle} from '@/components/ui/dialog'
 import {Tabs, TabsContent, TabsList, TabsTrigger} from '@/components/ui/tabs'
 import {cn, formatNumber} from '@/lib/utils'
-import type {GeneratedSettings, Project} from '@/lib/types'
+import type {GeneratedSettings, Project, WorldSetting} from '@/lib/types'
 
 type SectionKey = 'basic' | 'rules' | 'outline' | 'style'
 
@@ -22,6 +22,7 @@ const proseFieldClass = fieldClass + ' font-serif'
 
 type Props = {
     project: Project
+    worldSettings: WorldSetting[]
     open: boolean
     busy: string
     idea: string
@@ -60,11 +61,14 @@ export default function GenerateSettingsModal(p: Props) {
     const setField = (patch: Partial<GeneratedSettings>) =>
         setDraft(current => current && {...current, ...patch})
 
+    const hasCategory = (key: SectionKey) => p.worldSettings.some(row => row.category === key)
     const overwrites: Record<SectionKey, string> = {
-        basic: p.project.premise.trim() ? '应用后将更新作品名称、题材、平台，并覆盖当前故事简介。' : '',
-        rules: p.project.world_bible.trim() ? '应用后将覆盖当前世界观圣经。' : '',
-        outline: p.project.story_outline.trim() ? '应用后将覆盖当前全书大纲。' : '',
-        style: p.project.style_guide.trim() ? '应用后将覆盖当前文风规范。' : '',
+        basic: hasCategory('basic') || p.project.title.trim()
+            ? '应用后将更新作品名称、题材、平台，并替换「故事基础」下现有的设定条目。'
+            : '',
+        rules: hasCategory('rules') ? '应用后将替换「世界运行规则」下现有的设定条目。' : '',
+        outline: hasCategory('outline') ? '应用后将替换「全书 / 当前卷大纲」下现有的设定条目。' : '',
+        style: hasCategory('style') ? '应用后将替换「文风档案」下现有的设定条目。' : '',
     }
 
     const selectedCount = SECTIONS.filter(section => selected[section.key]).length
@@ -113,7 +117,7 @@ export default function GenerateSettingsModal(p: Props) {
                     </label>
                     <div className="flex gap-2 rounded-md border border-line bg-panel-raised px-3 py-2 type-caption text-muted-foreground">
                         <Sparkles size={15} className="mt-px shrink-0 text-primary"/>
-                        <span>会一次生成故事基础、世界运行规则、全书大纲与文风档案。结果先进入预览，逐节确认后才写入当前草稿。</span>
+                        <span>会一次生成故事基础、世界运行规则、全书大纲与文风档案。结果先进入预览，逐节确认后才写入世界观设定。</span>
                     </div>
                     {generating && <div className="flex items-center gap-2 rounded-md border border-line bg-panel-raised px-3 py-2 type-caption text-muted-foreground">
                         <LoaderCircle className="animate-spin text-primary" size={15}/>
@@ -136,7 +140,7 @@ export default function GenerateSettingsModal(p: Props) {
 
             {draft && <>
                 <p className="m-0 type-caption text-muted-foreground">
-                    以下为模型生成的草稿，可逐节修改；取消勾选的内容不会被采用。应用后写入当前页面草稿，仍需点击「保存设定」才会写入本地。
+                    以下为模型生成的草稿，可逐节修改；取消勾选的内容不会被采用。应用后会立即写入对应分类的设定条目（按 Markdown 标题拆分为子节点）。
                 </p>
                 <Tabs value={tab} onValueChange={value => setTab(value as SectionKey)}>
                     <TabsList className="w-full">
@@ -250,7 +254,7 @@ export default function GenerateSettingsModal(p: Props) {
                 </Tabs>
                 <DialogFooter className="mt-2 flex-col items-start gap-2 border-t border-line pt-3.5 sm:flex-col">
                     <small className="type-caption text-muted-foreground">
-                        应用后只写入当前页面草稿，点击「保存设定」才会保存到本地。
+                        应用后会立即保存到本地；被勾选分类下原有的设定条目会被替换。
                     </small>
                     <div className="flex flex-wrap gap-2">
                         <Button variant="outline" onClick={p.onReset} disabled={!!p.busy}>

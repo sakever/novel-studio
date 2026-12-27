@@ -305,6 +305,18 @@ export function worldSectionsFromPlan(roots: ImportPlanRoot[]): string {
     return roots.map(root => renderPlanMarkdown(root.node, 2)).join('\n\n')
 }
 
+/** 把选中的 JSON 导入计划映射为世界观设定条目（每个根节点一条，子字段渲染为 Markdown 正文）。 */
+export function worldSettingDraftsFromPlan(roots: ImportPlanRoot[]): Array<{title: string; content: string}> {
+    return roots.map(root => {
+        const own = root.node.content.trim()
+        const body = root.node.children.map(child => renderPlanMarkdown(child, 3)).join('\n\n')
+        return {
+            title: root.node.title.trim().slice(0, 200) || '未命名设定',
+            content: [own, body].filter(Boolean).join('\n\n').slice(0, 50000),
+        }
+    })
+}
+
 const ROLE_KEYS = new Set(['role', '身份', '身份定位', '角色', '定位'])
 const PROFILE_KEYS = new Set(['profile', '档案', '简介', '人物简介', '概述'])
 

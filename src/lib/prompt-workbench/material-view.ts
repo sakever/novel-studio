@@ -1,39 +1,10 @@
 import type {Methodology, Memory, Project} from '../types'
+import {parseMarkdownSections} from '../markdown-tree'
+import type {MarkdownTreeNode as MarkdownSection} from '../markdown-tree'
+import {orderWorldSettings, WORLD_SETTING_CATEGORIES} from '../world-settings'
 import type {MaterialNode, MaterialSourceInfo} from './types'
 
-export type MarkdownSection = {
-    title: string
-    content: string
-    children: MarkdownSection[]
-}
-
-/**
- * 按 Markdown 标题层级解析为树（## 背景 / ### 场地 / #### 后院）。
- * 每个节点的 content 只包含该标题后、下一个标题前的正文；父节点内容与子节点分开。
- */
-export function parseMarkdownSections(text: string): {preamble: string; sections: MarkdownSection[]} {
-    const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n')
-    const headings: Array<{line: number; level: number; title: string}> = []
-    lines.forEach((line, index) => {
-        const match = line.match(/^(#{1,6})[ \t]+(.+?)\s*#*\s*$/)
-        if (match) headings.push({line: index, level: match[1].length, title: match[2].trim()})
-    })
-    if (!headings.length) return {preamble: lines.join('\n').trim(), sections: []}
-
-    const preamble = lines.slice(0, headings[0].line).join('\n').trim()
-    const roots: MarkdownSection[] = []
-    const stack: Array<{level: number; node: MarkdownSection}> = []
-    headings.forEach((heading, index) => {
-        const endLine = headings[index + 1]?.line ?? lines.length
-        const content = lines.slice(heading.line + 1, endLine).join('\n').trim()
-        const node: MarkdownSection = {title: heading.title || '未命名小节', content, children: []}
-        while (stack.length && stack[stack.length - 1].level >= heading.level) stack.pop()
-        if (stack.length) stack[stack.length - 1].node.children.push(node)
-        else roots.push(node)
-        stack.push({level: heading.level, node})
-    })
-    return {preamble, sections: roots}
-}
+export {parseMarkdownSections} from '../markdown-tree'
 
 function truncate(text: string, max: number): string {
     const flat = String(text || '').replace(/\s+/g, ' ').trim()
@@ -92,25 +63,31 @@ export function buildMaterialView(input: {project: Project; memory: Memory; meth
         })
     }
 
-    // ---------- 世界观设定 ----------
-    const premise = String(project.premise || '').trim()
-    const worldBible = String(project.world_bible || '').trim()
-    const storyOutline = String(project.story_outline || '').trim()
-    const styleGuide = String(project.style_guide || '').trim()
-    if (premise || worldBible || storyOutline || styleGuide) {
+    // ---------- 世界观设定（结构化条目，按分类与子节点派生） ----------
+    const worldSettings = memory.world_settings || []
+    if (worldSettings.length) {
         const source: MaterialSourceInfo = {view: 'world', label: '打开世界观设定'}
         add({id: 'world:root', parent_id: null, kind: '设定', title: '世界观设定', content: '', source})
-        if (premise) add({id: 'world:premise', parent_id: 'world:root', kind: '设定', title: '故事简介', content: premise, source})
-        if (worldBible) {
-            const parsed = parseMarkdownSections(worldBible)
-            add({
-                id: 'world:bible', parent_id: 'world:root', kind: '背景', title: '世界观规则',
-                content: parsed.sections.length ? parsed.preamble : worldBible, source,
-            })
-            if (parsed.sections.length) addMarkdownSections(parsed.sections, 'world:bible', 'world:bible', '背景', source)
+        for (const meta of WORLD_SETTING_CATEGORIES) {
+            const rows = worldSettings.filter(row => row.category === meta.key)
+            if (!rows.length) continue
+            const categoryId = `world:category:${meta.key}`
+            add({id: categoryId, parent_id: 'world:root', kind: meta.kind, title: meta.title, content: '', source})
+            const rowIds = new Set(rows.map(row => row.id))
+            for (const row of orderWorldSettings(rows)) {
+                const parentId = row.parent_id && rowIds.has(row.parent_id)
+                    ? `world:setting:${row.parent_id}`
+                    : categoryId
+                add({
+                    id: `world:setting:${row.id}`,
+                    parent_id: parentId,
+                    kind: meta.kind,
+                    title: row.title || '未命名设定',
+                    content: row.content || '',
+                    source,
+                })
+            }
         }
-        if (storyOutline) add({id: 'world:outline', parent_id: 'world:root', kind: '大纲', title: '全书大纲', content: storyOutline, source})
-        if (styleGuide) add({id: 'world:style', parent_id: 'world:root', kind: '文风', title: '文风档案', content: styleGuide, source})
     }
 
     // ---------- 人物与实体 ----------

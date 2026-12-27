@@ -5,7 +5,11 @@ import {DATA_DIR, PROJECTS_DIR, all, one, run, transaction, type SqlRow} from '.
 import {ApiFault} from './api-fault'
 import {dispatchWorkbenchApi} from './workbench-service'
 import {analyzeQuery, searchProject} from './search'
-import type {GeneratedCharacter, SearchResult} from '../types'
+import type {GeneratedCharacter, SearchResult, WorldSetting, WorldSettingCategory} from '../types'
+import {
+    isWorldSettingCategory, markdownToWorldSettingForest, WORLD_SETTING_CATEGORIES, worldSettingsToMarkdown,
+    type WorldSettingSeedNode,
+} from '../world-settings'
 
 const ROOT = process.cwd()
 const now = () => new Date().toISOString()
@@ -56,9 +60,52 @@ function saveProjectFiles(project: SqlRow) {
     mkdirSync(path.join(root, 'memory', 'summaries'), {recursive: true})
     mkdirSync(path.join(root, 'memory', 'proposals'), {recursive: true})
     writeFileSync(path.join(root, 'project.json'), JSON.stringify(project, null, 2), 'utf8')
-    writeFileSync(path.join(root, 'world.md'), project.world_bible || '', 'utf8')
-    writeFileSync(path.join(root, 'style.md'), project.style_guide || '', 'utf8')
-    writeFileSync(path.join(root, 'outline.md'), project.story_outline || '', 'utf8')
+    const settings = listWorldSettings(String(project.id))
+    writeFileSync(path.join(root, 'world.md'), worldSettingsToMarkdown(settings, 'rules'), 'utf8')
+    writeFileSync(path.join(root, 'style.md'), worldSettingsToMarkdown(settings, 'style'), 'utf8')
+    writeFileSync(path.join(root, 'outline.md'), worldSettingsToMarkdown(settings, 'outline'), 'utf8')
+}
+
+function listWorldSettings(projectId: string): WorldSetting[] {
+    return all('SELECT id, project_id, category, parent_id, title, content, sort_order, created_at, updated_at FROM world_settings WHERE project_id=? ORDER BY category, sort_order, created_at, id', projectId)
+        .map(row => ({
+            id: String(row.id),
+            project_id: String(row.project_id),
+            category: row.category as WorldSettingCategory,
+            parent_id: row.parent_id ? String(row.parent_id) : null,
+            title: String(row.title || ''),
+            content: String(row.content || ''),
+            sort_order: Number(row.sort_order || 0),
+            created_at: String(row.created_at || ''),
+            updated_at: String(row.updated_at || ''),
+        }))
+}
+
+function insertWorldSettingTree(projectId: string, category: WorldSettingCategory, node: WorldSettingSeedNode, parentId: string | null, sortOrder: number, timestamp: string) {
+    const id = makeId('ws')
+    run('INSERT INTO world_settings(id,project_id,category,parent_id,title,content,sort_order,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
+        id, projectId, category, parentId, node.title, node.content, sortOrder, timestamp, timestamp)
+    node.children.forEach((child, index) => insertWorldSettingTree(projectId, category, child, id, index, timestamp))
+    return id
+}
+
+function seedWorldSettings(projectId: string, fields: Partial<Record<WorldSettingCategory, string>>) {
+    const timestamp = now()
+    for (const meta of WORLD_SETTING_CATEGORIES) {
+        const text = fields[meta.key]
+        if (!text || !text.trim()) continue
+        markdownToWorldSettingForest(meta.key, text).forEach((node, index) => {
+            insertWorldSettingTree(projectId, meta.key, node, null, index, timestamp)
+        })
+    }
+}
+
+function replaceWorldSettingCategory(projectId: string, category: WorldSettingCategory, markdown: string) {
+    run('DELETE FROM world_settings WHERE project_id=? AND category=?', projectId, category)
+    const timestamp = now()
+    markdownToWorldSettingForest(category, markdown).forEach((node, index) => {
+        insertWorldSettingTree(projectId, category, node, null, index, timestamp)
+    })
 }
 
 function slugify(value: string) {
@@ -347,14 +394,16 @@ function buildContext(projectId: string, currentChapterId: string | null, query 
         ? searchProject(projectId, query, {mode: 'context', beforeNumber: before, limit: 6, exclude})
         : []
     const section = (title: string, content: string) => `\n## ${title}\n${content.trim() || '（暂未填写）'}\n`
+    const worldRows = listWorldSettings(projectId)
+    const settingMarkdown = (category: WorldSettingCategory) => worldSettingsToMarkdown(worldRows, category)
     const out = [
         `# 小说项目：${project.title}`,
         `题材：${project.genre} | 平台：${project.platform} | 目标字数：${project.target_words}`,
-        section('故事简介', project.premise),
-        section('已批准世界观', String(project.world_bible || '').slice(0, 14000)),
-        section('文风要求', String(project.style_guide || '').slice(0, 6000)),
+        section('故事简介', settingMarkdown('basic')),
+        section('已批准世界观', settingMarkdown('rules').slice(0, 14000)),
+        section('文风要求', settingMarkdown('style').slice(0, 6000)),
         ...(opts.methodology ? [section('创作方法论参考', methodologyContext())] : []),
-        section('当前全书/卷纲', String(project.story_outline || '').slice(0, 7000)),
+        section('当前全书/卷纲', settingMarkdown('outline').slice(0, 7000)),
         section('人物档案（当前章前状态）', characters.map(row => {
             const [status, state] = stateBefore(row, 'character', before)
             return `- ${row.name}（${row.role}，状态=${status}）：${row.profile}；状态数据=${JSON.stringify(state)}`
@@ -429,20 +478,17 @@ function demoSettings(project: SqlRow, idea: string) {
     }
 }
 
-function currentSettingsContext(project: SqlRow, raw: any): SettingsContext {
-    const source = raw && typeof raw === 'object' ? raw : {}
-    const pick = (key: keyof SettingsContext, limit: number) => {
-        const value = source[key] !== undefined ? requireString(source[key], '') : requireString(project[key], '')
-        return value.trim().slice(0, limit)
-    }
+function currentSettingsContext(project: SqlRow): SettingsContext {
+    const rows = listWorldSettings(String(project.id))
+    const pick = (category: WorldSettingCategory, limit: number) => worldSettingsToMarkdown(rows, category).slice(0, limit)
     return {
-        title: pick('title', 120),
-        genre: pick('genre', 60),
-        platform: pick('platform', 60),
-        premise: pick('premise', 2000),
-        world_bible: pick('world_bible', 4000),
-        story_outline: pick('story_outline', 4000),
-        style_guide: pick('style_guide', 2000),
+        title: requireString(project.title, '').slice(0, 120),
+        genre: requireString(project.genre, '').slice(0, 60),
+        platform: requireString(project.platform, '').slice(0, 60),
+        premise: pick('basic', 2000),
+        world_bible: pick('rules', 4000),
+        story_outline: pick('outline', 4000),
+        style_guide: pick('style', 2000),
     }
 }
 
@@ -456,12 +502,14 @@ function characterGenerationContext(project: SqlRow, query: string, hits: Search
     const events = all(`SELECT chapter_number, event_type, description, story_time FROM events
                         WHERE project_id=? AND canon_status='confirmed' ORDER BY chapter_number DESC LIMIT 20`, project.id).reverse()
     const section = (title: string, content: string) => `\n## ${title}\n${content.trim() || '（暂无）'}\n`
+    const worldRows = listWorldSettings(String(project.id))
+    const settingMarkdown = (category: WorldSettingCategory) => worldSettingsToMarkdown(worldRows, category)
     const out = [
         `# 小说项目：${project.title}`,
         `题材：${project.genre || '未定'} | 平台：${project.platform || '未定'}`,
-        section('故事基础（故事简介）', String(project.premise || '')),
-        section('世界观圣经', String(project.world_bible || '').slice(0, 12000)),
-        section('全书 / 当前卷大纲', String(project.story_outline || '').slice(0, 6000)),
+        section('故事基础（故事简介）', settingMarkdown('basic')),
+        section('世界观圣经', settingMarkdown('rules').slice(0, 12000)),
+        section('全书 / 当前卷大纲', settingMarkdown('outline').slice(0, 6000)),
         section('已有人物档案', characters.map(row => {
             const state = fromJson<Record<string, unknown>>(row.current_state_json, {})
             return `- ${row.name}（${row.role || '未分类'}，状态=${row.status}）：${String(row.profile || '').slice(0, 400)}；当前状态=${JSON.stringify(state)}`
@@ -1117,6 +1165,7 @@ export async function dispatchApi(method: string, segments: string[], body: any 
         const projectId = makeId('demo'), chapterId = makeId('ch'), timestamp = now()
         transaction(() => {
             run('INSERT INTO projects(id,title,genre,premise,is_demo,created_at,updated_at) VALUES(?,?,?,?,1,?,?)', projectId, '雾港来信 · 示例项目', '悬疑', '年轻的航海学徒林舟顺着一封无署名信，寻找失踪船长留下的线索。', timestamp, timestamp)
+            seedWorldSettings(projectId, {basic: '年轻的航海学徒林舟顺着一封无署名信，寻找失踪船长留下的线索。'})
             run('INSERT INTO chapters(id,project_id,number,title,outline,body,status,word_count,created_at,updated_at) VALUES(?,?,1,?,?,?,?,?,?,?)', chapterId, projectId, '旧灯塔的钥匙', '林舟循信找到铜钥匙，发现它与失踪船长有关。', DEMO_BODY, 'draft', wordCount(DEMO_BODY), timestamp, timestamp)
             updateFts(chapterById(projectId, chapterId))
         })
@@ -1131,7 +1180,11 @@ export async function dispatchApi(method: string, segments: string[], body: any 
         const projectId = makeId('novel'), timestamp = now()
         run('INSERT INTO projects(id,title,genre,platform,target_words,premise,world_bible,style_guide,story_outline,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
             projectId, title, body.genre ?? '玄幻', body.platform ?? '番茄小说', Number(body.target_words ?? 2000000),
-            body.premise ?? '', body.world_bible ?? '', body.style_guide ?? '', body.story_outline ?? '', timestamp, timestamp)
+            '', '', '', '', timestamp, timestamp)
+        seedWorldSettings(projectId, {
+            basic: requireString(body.premise),
+            rules: requireString(body.world_bible),
+        })
         const project = projectById(projectId)
         saveProjectFiles(project)
         return project
@@ -1150,7 +1203,7 @@ export async function dispatchApi(method: string, segments: string[], body: any 
             }
         }
         if (segments.length === 2 && verb === 'PATCH') {
-            const allowed = ['title', 'genre', 'platform', 'target_words', 'premise', 'world_bible', 'style_guide', 'story_outline']
+            const allowed = ['title', 'genre', 'platform', 'target_words']
             const entries = Object.entries(body).filter(([key]) => allowed.includes(key))
             if (entries.some(([, value]) => value == null)) fail('项目字段不能设置为 null', 400)
             if (entries.length) {
@@ -1524,6 +1577,15 @@ export async function dispatchApi(method: string, segments: string[], body: any 
         if (segments[2] === 'memory' && segments[3] === 'foreshadowings' && segments[4] && verb === 'DELETE') return deleteMemoryRow(projectId, segments[4], 'foreshadowings')
         if (segments[2] === 'memory' && segments[3] === 'knowledge' && segments[4] && verb === 'PATCH') return updateKnowledge(projectId, segments[4], body)
         if (segments[2] === 'memory' && segments[3] === 'knowledge' && segments[4] && verb === 'DELETE') return deleteMemoryRow(projectId, segments[4], 'knowledge_changes')
+        if (segments[2] === 'world-settings' && segments.length === 3 && verb === 'GET') {
+            projectById(projectId)
+            return listWorldSettings(projectId)
+        }
+        if (segments[2] === 'world-settings' && segments[3] === 'batch' && segments.length === 4 && verb === 'POST') return batchCreateWorldSettings(projectId, body)
+        if (segments[2] === 'world-settings' && segments[3] === 'import' && segments.length === 4 && verb === 'POST') return importWorldSettings(projectId, body)
+        if (segments[2] === 'world-settings' && segments.length === 3 && verb === 'POST') return createWorldSetting(projectId, body)
+        if (segments[2] === 'world-settings' && segments[3] && segments.length === 4 && verb === 'PATCH') return updateWorldSetting(projectId, segments[3], body)
+        if (segments[2] === 'world-settings' && segments[3] && segments.length === 4 && verb === 'DELETE') return deleteWorldSetting(projectId, segments[3])
         if (segments[2] === 'settings' && segments[3] === 'generate' && verb === 'POST') {
             const project = projectById(projectId)
             const idea = requireString(body.idea).trim()
@@ -1533,7 +1595,7 @@ export async function dispatchApi(method: string, segments: string[], body: any 
             if (instruction.length > 2000) fail('补充要求不能超过 2000 个字符。', 400)
             const isDemo = Boolean(project.is_demo) || !LLM_ENABLED
             if (isDemo) return {settings: demoSettings(project, idea), is_demo: true}
-            const current = currentSettingsContext(project, body.current)
+            const current = currentSettingsContext(project)
             const raw = await llmGenerate(
                 SYSTEM_ARCHITECT,
                 settingsPrompt(current, Number(project.target_words || 0), idea, instruction),
@@ -1640,6 +1702,143 @@ export async function dispatchApi(method: string, segments: string[], body: any 
     fail(`未找到 API：${verb} /api/${route}`, 404)
 }
 
+function getWorldSettingRow(projectId: string, id: string) {
+    const row = one('SELECT * FROM world_settings WHERE id=? AND project_id=?', id, projectId)
+    if (!row) fail('设定条目不存在', 404)
+    return row
+}
+
+function worldSettingDescendantIds(projectId: string, id: string): string[] {
+    return all(`WITH RECURSIVE tree(id) AS (
+        SELECT id FROM world_settings WHERE id=? AND project_id=?
+        UNION ALL
+        SELECT w.id FROM world_settings w JOIN tree t ON w.parent_id = t.id WHERE w.project_id=?
+    ) SELECT id FROM tree`, id, projectId, projectId).map(row => String(row.id))
+}
+
+function validateWorldParent(projectId: string, category: WorldSettingCategory, parentId: string | null, selfId?: string) {
+    if (!parentId) return
+    if (selfId && parentId === selfId) fail('上级节点不能是自己', 400)
+    const parent = one('SELECT * FROM world_settings WHERE id=? AND project_id=?', parentId, projectId)
+    if (!parent) fail('上级节点不存在', 404)
+    if (parent.category !== category) fail('上级节点必须属于同一分类', 400)
+    if (selfId && worldSettingDescendantIds(projectId, selfId).includes(parentId)) {
+        fail('不能把节点移动到自己的下级节点', 400)
+    }
+}
+
+function nextWorldSortOrder(projectId: string, category: WorldSettingCategory, parentId: string | null): number {
+    const rows = all('SELECT sort_order FROM world_settings WHERE project_id=? AND category=? AND parent_id IS ?', projectId, category, parentId)
+    return rows.reduce((max, row) => Math.max(max, Number(row.sort_order) || 0), -1) + 1
+}
+
+function normalizeWorldSettingInput(projectId: string, body: any, existing?: SqlRow) {
+    const source = body && typeof body === 'object' ? body : {}
+    if (source.category !== undefined && !isWorldSettingCategory(source.category)) fail('无效的设定分类', 400)
+    const category: WorldSettingCategory = isWorldSettingCategory(source.category)
+        ? source.category
+        : (existing?.category as WorldSettingCategory) || 'rules'
+    const title = source.title !== undefined ? requireString(source.title).trim() : requireString(existing?.title, '').trim()
+    if (!title || title.length > 200) fail('设定名称必填，且不能超过 200 个字符。', 400)
+    let content = existing ? requireString(existing.content, '') : ''
+    if (source.content !== undefined) {
+        if (typeof source.content !== 'string') fail('设定内容必须为文本', 400)
+        content = source.content.trim()
+        if (content.length > 50000) fail('设定内容不能超过 50000 个字符', 400)
+    }
+    let parentId: string | null
+    if (source.parent_id !== undefined) {
+        parentId = source.parent_id == null || source.parent_id === '' ? null : requireString(source.parent_id).trim() || null
+    } else {
+        parentId = existing ? (existing.parent_id ?? null) : null
+        if (existing && existing.category !== category) parentId = null
+    }
+    validateWorldParent(projectId, category, parentId, existing?.id)
+    return {category, title, content, parent_id: parentId}
+}
+
+function createWorldSetting(projectId: string, body: any) {
+    projectById(projectId)
+    const data = normalizeWorldSettingInput(projectId, body)
+    const id = makeId('ws')
+    const timestamp = now()
+    const sortOrder = nextWorldSortOrder(projectId, data.category, data.parent_id)
+    run('INSERT INTO world_settings(id,project_id,category,parent_id,title,content,sort_order,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
+        id, projectId, data.category, data.parent_id, data.title, data.content, sortOrder, timestamp, timestamp)
+    saveProjectFiles(projectById(projectId))
+    return getWorldSettingRow(projectId, id)
+}
+
+function batchCreateWorldSettings(projectId: string, body: any) {
+    projectById(projectId)
+    const items: any[] = Array.isArray(body.items) ? body.items : []
+    if (!items.length) fail('没有可保存的设定条目。', 400)
+    if (items.length > 100) fail('一次最多保存 100 条设定。', 400)
+    const prepared = items.map(item => {
+        const source = item && typeof item === 'object' ? item : {}
+        return normalizeWorldSettingInput(projectId, {
+            category: source.category ?? 'rules',
+            parent_id: source.parent_id ?? null,
+            title: source.title,
+            content: source.content ?? '',
+        })
+    })
+    const created = transaction(() => prepared.map(data => {
+        const id = makeId('ws')
+        const timestamp = now()
+        const sortOrder = nextWorldSortOrder(projectId, data.category, data.parent_id)
+        run('INSERT INTO world_settings(id,project_id,category,parent_id,title,content,sort_order,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
+            id, projectId, data.category, data.parent_id, data.title, data.content, sortOrder, timestamp, timestamp)
+        return getWorldSettingRow(projectId, id)
+    }))
+    saveProjectFiles(projectById(projectId))
+    return created
+}
+
+function updateWorldSetting(projectId: string, settingId: string, body: any) {
+    projectById(projectId)
+    const existing = getWorldSettingRow(projectId, settingId)
+    const data = normalizeWorldSettingInput(projectId, body, existing)
+    const timestamp = now()
+    run('UPDATE world_settings SET category=?, parent_id=?, title=?, content=?, updated_at=? WHERE id=? AND project_id=?',
+        data.category, data.parent_id, data.title, data.content, timestamp, settingId, projectId)
+    if (data.category !== existing.category) {
+        const descendants = worldSettingDescendantIds(projectId, settingId).filter(id => id !== settingId)
+        for (const descendantId of descendants) {
+            run('UPDATE world_settings SET category=?, updated_at=? WHERE id=? AND project_id=?', data.category, timestamp, descendantId, projectId)
+        }
+    }
+    saveProjectFiles(projectById(projectId))
+    return getWorldSettingRow(projectId, settingId)
+}
+
+function deleteWorldSetting(projectId: string, settingId: string) {
+    projectById(projectId)
+    getWorldSettingRow(projectId, settingId)
+    const removed = worldSettingDescendantIds(projectId, settingId).length
+    run('DELETE FROM world_settings WHERE id=? AND project_id=?', settingId, projectId)
+    saveProjectFiles(projectById(projectId))
+    return {deleted: true, id: settingId, removed}
+}
+
+function importWorldSettings(projectId: string, body: any) {
+    projectById(projectId)
+    const sections: any[] = Array.isArray(body.sections) ? body.sections : []
+    if (!sections.length) fail('没有可导入的设定。', 400)
+    const prepared = sections.map(section => {
+        const source = section && typeof section === 'object' ? section : {}
+        if (!isWorldSettingCategory(source.category)) fail('无效的设定分类', 400)
+        const markdown = requireString(source.markdown)
+        if (markdown.length > 60000) fail('设定内容过长', 400)
+        return {category: source.category as WorldSettingCategory, markdown}
+    })
+    transaction(() => {
+        for (const section of prepared) replaceWorldSettingCategory(projectId, section.category, section.markdown)
+    })
+    saveProjectFiles(projectById(projectId))
+    return {world_settings: listWorldSettings(projectId)}
+}
+
 function getMemory(projectId: string) {
     projectById(projectId)
     const characters = all('SELECT * FROM characters WHERE project_id=? ORDER BY name', projectId).map(row => ({
@@ -1650,6 +1849,7 @@ function getMemory(projectId: string) {
         ...row, aliases: fromJson(row.aliases_json, []), current_state: fromJson(row.current_state_json, {}),
         history: all('SELECT chapter_number,field,before_value,after_value,evidence FROM entity_state_history WHERE entity_id=? ORDER BY chapter_number', row.id),
     }))
+    const world_settings = listWorldSettings(projectId)
     const events = all('SELECT * FROM events WHERE project_id=? ORDER BY chapter_number DESC LIMIT 100', projectId)
     const knowledge = all('SELECT * FROM knowledge_changes WHERE project_id=? ORDER BY chapter_number DESC LIMIT 200', projectId)
     const foreshadowings = all('SELECT * FROM foreshadowings WHERE project_id=? ORDER BY introduced_chapter', projectId)
@@ -1658,6 +1858,7 @@ function getMemory(projectId: string) {
     return {
         characters,
         entities,
+        world_settings,
         events,
         knowledge_changes: knowledge,
         foreshadowings,

@@ -6,7 +6,7 @@ import {Button} from '@/components/ui/button'
 import type {PromptTemplate} from '@/lib/prompt-workbench/types'
 import {
     buildImportPlan, characterDraftsFromPlan, countPlanNodes, extractJson, validateJsonValue,
-    worldSectionsFromPlan,
+    worldSettingDraftsFromPlan,
     type ImportPlan, type ImportPlanNode, type ValidationIssue,
 } from '@/lib/prompt-workbench/json-import'
 import {cn} from '@/lib/utils'
@@ -70,7 +70,7 @@ function IssueList({title, issues, tone}: {title: string; issues: ValidationIssu
 /**
  * JSON 回填：解析校验后按模板的 json_target 写入现有数据来源：
  * - character：保存为人物档案（人物与实体 + 记忆中心）
- * - world_setting：以 Markdown 小节追加到世界观设定的 world_bible
+ * - world_setting：保存为世界观设定条目（世界运行规则分类）
  */
 export default function JsonBackfillForm(p: Props) {
     const {projectId, template} = p
@@ -171,17 +171,19 @@ export default function JsonBackfillForm(p: Props) {
                 setSuccessMessage(message)
                 flash(`已保存 ${eligibleRoots.length} 位人物档案`)
             } else {
-                const markdown = worldSectionsFromPlan(eligibleRoots)
-                // 重新读取最新 world_bible，避免覆盖其他页面刚保存的设定
-                const fresh = await api.getProject(projectId)
-                const nextBible = [String(fresh.world_bible || '').trim(), markdown].filter(Boolean).join('\n\n')
-                await api.updateProject(projectId, {world_bible: nextBible})
+                const drafts = worldSettingDraftsFromPlan(eligibleRoots)
+                const saved = await api.saveWorldSettingsBatch(projectId, drafts.map(draft => ({
+                    category: 'rules',
+                    parent_id: null,
+                    title: draft.title,
+                    content: draft.content,
+                }))) as Array<{id?: string}>
                 const imported = new Set(importedIds)
                 eligibleRoots.forEach(root => imported.add(root.tempId))
                 setImportedIds(imported)
                 await p.onRefreshSources()
-                p.onImported?.(['world:bible'])
-                const message = `已追加 ${eligibleRoots.length} 条设定到「世界观设定」末尾（可在世界观页面继续编辑或调整标题层级）`
+                p.onImported?.(Array.isArray(saved) ? saved.map(item => `world:setting:${item.id}`) : [])
+                const message = `已保存 ${eligibleRoots.length} 条设定到「世界运行规则」分类（可在世界观设定页继续编辑或添加子节点）`
                 setSuccessMessage(message)
                 flash(`已写入 ${eligibleRoots.length} 条世界观设定`)
             }
@@ -204,7 +206,7 @@ export default function JsonBackfillForm(p: Props) {
         <div className="rounded-md border border-line bg-panel-raised/40 px-3 py-2 type-caption text-muted-foreground">
             回填目标：{target === 'character'
                 ? '人物档案（保存后出现在「人物与实体」和「记忆中心」；档案字段按 Markdown 小节保存）'
-                : '世界观设定（按 Markdown 小节追加到「世界观规则」末尾，不新建独立素材库）'}
+                : '世界观设定（每条保存为「世界运行规则」下的结构化设定条目）'}
         </div>
 
         <label className="grid gap-1.5">
@@ -316,7 +318,7 @@ export default function JsonBackfillForm(p: Props) {
                             ? '本次可回填项已全部写入；修改原文或重新解析可再次回填。'
                             : target === 'character'
                                 ? '确认后以现有批量接口保存人物档案；人物会进入人物与实体页。'
-                                : '确认后追加到 project.world_bible；Markdown 标题层级会直接形成素材树层级。'}
+                                : '确认后保存为「世界运行规则」分类下的设定条目；可继续在世界观设定页添加子节点。'}
                     </span>
                     <Button type="button" size="sm" disabled={!canImport} onClick={() => void importNow()}>
                         {localBusy === 'import'

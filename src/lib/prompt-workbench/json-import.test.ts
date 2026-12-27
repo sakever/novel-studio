@@ -9,6 +9,7 @@ import {
     inferTitleFieldKey,
     validateJsonValue,
     worldSectionsFromPlan,
+    worldSettingDraftsFromPlan,
 } from './json-import'
 
 const characterSchema: JsonFieldNode = {
@@ -138,6 +139,12 @@ test('worldSectionsFromPlan 生成可追加到 world_bible 的 Markdown 小节',
     assert.ok(markdown.startsWith('## 后院'))
     assert.ok(markdown.includes('### 概述\n\n旧宅后院'))
     assert.ok(markdown.includes('### 细节\n\n#### 规则\n\n夜里不能点灯'))
+
+    const drafts = worldSettingDraftsFromPlan(plan.roots)
+    assert.equal(drafts.length, 1)
+    assert.equal(drafts[0].title, '后院')
+    assert.ok(drafts[0].content.includes('### 概述\n\n旧宅后院'))
+    assert.ok(drafts[0].content.includes('#### 规则\n\n夜里不能点灯'))
 })
 
 test('buildImportPlan 支持根对象与标题字段回退', () => {

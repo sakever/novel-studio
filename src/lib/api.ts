@@ -109,6 +109,18 @@ export const api = {
         entityId
             ? request(`/projects/${projectId}/entities/${entityId}`, {method: 'PATCH', body: JSON.stringify(payload)})
             : request(`/projects/${projectId}/entities`, {method: 'POST', body: JSON.stringify(payload)}),
+    saveWorldSetting: (projectId: string, settingId: string | undefined, payload: Record<string, unknown>) =>
+        settingId
+            ? request(`/projects/${projectId}/world-settings/${settingId}`, {method: 'PATCH', body: JSON.stringify(payload)})
+            : request(`/projects/${projectId}/world-settings`, {method: 'POST', body: JSON.stringify(payload)}),
+    saveWorldSettingsBatch: (projectId: string, items: Array<Record<string, unknown>>) =>
+        request(`/projects/${projectId}/world-settings/batch`, {method: 'POST', body: JSON.stringify({items})}),
+    deleteWorldSetting: (projectId: string, settingId: string) =>
+        request<{deleted: boolean; id: string; removed: number}>(`/projects/${projectId}/world-settings/${settingId}`, {method: 'DELETE'}),
+    importWorldSettings: (projectId: string, sections: Array<{category: string; markdown: string}>) =>
+        request<{world_settings: Array<Record<string, unknown>>}>(`/projects/${projectId}/world-settings/import`, {
+            method: 'POST', body: JSON.stringify({sections}),
+        }),
     search: (projectId: string, query: string, limit = 10) =>
         request<SearchResult[]>(`/projects/${projectId}/search`, {method: 'POST', body: JSON.stringify({query, limit})}),
     // 方法库（全局，存于数据库）

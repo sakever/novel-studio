@@ -44,9 +44,22 @@ export type Entity = {
     history?: HistoryEntry[]
 }
 export type HistoryEntry = { chapter_number?: number; field: string; before_value?: string; after_value: string }
+export type WorldSettingCategory = 'basic' | 'rules' | 'outline' | 'style'
+export type WorldSetting = {
+    id: string;
+    project_id?: string;
+    category: WorldSettingCategory;
+    parent_id: string | null;
+    title: string;
+    content: string;
+    sort_order: number;
+    created_at?: string;
+    updated_at?: string
+}
 export type Memory = {
     characters: Character[];
     entities: Entity[];
+    world_settings: WorldSetting[];
     events: any[];
     knowledge_changes: any[];
     foreshadowings: any[];

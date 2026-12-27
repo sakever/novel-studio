@@ -1,6 +1,9 @@
+import {randomUUID} from 'node:crypto'
 import {mkdirSync} from 'node:fs'
 import path from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
+import {markdownToWorldSettingForest, type WorldSettingSeedNode} from '../world-settings'
+import type {WorldSettingCategory} from '../types'
 
 const projectRoot = process.cwd()
 const dataDirRaw = process.env.NOVEL_STUDIO_DATA_DIR || './data'
@@ -38,6 +41,13 @@ CREATE TABLE IF NOT EXISTS entities (
   entity_type TEXT NOT NULL DEFAULT 'item', name TEXT NOT NULL, aliases_json TEXT NOT NULL DEFAULT '[]',
   profile TEXT NOT NULL DEFAULT '', current_state_json TEXT NOT NULL DEFAULT '{}',
   status TEXT NOT NULL DEFAULT 'active', updated_chapter INTEGER, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS world_settings (
+  id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  category TEXT NOT NULL DEFAULT 'rules' CHECK (category IN ('basic', 'rules', 'outline', 'style')),
+  parent_id TEXT REFERENCES world_settings(id) ON DELETE CASCADE,
+  title TEXT NOT NULL, content TEXT NOT NULL DEFAULT '',
+  sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS character_state_history (
   id TEXT PRIMARY KEY, character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
@@ -85,6 +95,7 @@ CREATE INDEX IF NOT EXISTS idx_knowledge_project_chapter ON knowledge_changes(pr
 CREATE INDEX IF NOT EXISTS idx_character_history_chapter ON character_state_history(character_id, chapter_number);
 CREATE INDEX IF NOT EXISTS idx_entity_history_chapter ON entity_state_history(entity_id, chapter_number);
 CREATE INDEX IF NOT EXISTS idx_entities_project ON entities(project_id, entity_type);
+CREATE INDEX IF NOT EXISTS idx_world_settings_project ON world_settings(project_id, category, sort_order);
 CREATE INDEX IF NOT EXISTS idx_events_project_chapter ON events(project_id, chapter_number);
 CREATE INDEX IF NOT EXISTS idx_characters_project ON characters(project_id);
 CREATE INDEX IF NOT EXISTS idx_proposals_project_status ON memory_proposals(project_id, status);
@@ -150,6 +161,42 @@ ensureColumn('memory_proposals', 'is_demo', 'INTEGER NOT NULL DEFAULT 0')
 ensureColumn('memory_proposals', 'applied_snapshot_json', 'TEXT')
 ensureColumn('foreshadowings', 'updated_chapter', 'INTEGER')
 ensureColumn('prompt_templates', 'json_target', 'TEXT')
+
+function seedWorldSettingsFromLegacyFields() {
+    const legacyColumns: Array<[WorldSettingCategory, string]> = [
+        ['basic', 'premise'],
+        ['rules', 'world_bible'],
+        ['outline', 'story_outline'],
+        ['style', 'style_guide'],
+    ]
+    const projects = db.prepare('SELECT id, premise, world_bible, story_outline, style_guide FROM projects').all() as Array<Record<string, any>>
+    for (const project of projects) {
+        const projectId = String(project.id)
+        const existing = db.prepare('SELECT COUNT(*) AS n FROM world_settings WHERE project_id=?').get(projectId) as { n: number }
+        if (existing.n > 0) continue
+        const timestamp = new Date().toISOString()
+        const insertNode = (category: WorldSettingCategory, node: WorldSettingSeedNode, parentId: string | null, sortOrder: number) => {
+            const id = `ws_${randomUUID().replaceAll('-', '').slice(0, 12)}`
+            db.prepare('INSERT INTO world_settings(id,project_id,category,parent_id,title,content,sort_order,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)')
+                .run(id, projectId, category, parentId, node.title, node.content, sortOrder, timestamp, timestamp)
+            node.children.forEach((child, index) => insertNode(category, child, id, index))
+        }
+        db.exec('BEGIN IMMEDIATE')
+        try {
+            for (const [category, column] of legacyColumns) {
+                const text = String(project[column] || '')
+                if (!text.trim()) continue
+                markdownToWorldSettingForest(category, text).forEach((node, index) => insertNode(category, node, null, index))
+            }
+            db.exec('COMMIT')
+        } catch (error) {
+            db.exec('ROLLBACK')
+            throw error
+        }
+    }
+}
+
+seedWorldSettingsFromLegacyFields()
 
 export type SqlRow = Record<string, any>
 

@@ -37,7 +37,7 @@ type Props = {
 
 /** 文本回填：写入当前章节，或追加到世界观设定 / 写作方法库等现有数据来源。 */
 export default function TextBackfillForm(p: Props) {
-    const {projectId, project, template, chapter, dirty} = p
+    const {projectId, template, chapter, dirty} = p
     const [rawOutput, setRawOutput] = useState('')
     const [targetMode, setTargetMode] = useState<TargetMode>('none')
     const [title, setTitle] = useState(template.name)
@@ -62,7 +62,6 @@ export default function TextBackfillForm(p: Props) {
     let previewNote = ''
     let resultPreview = ''
     let chapterUpdate: Partial<Chapter> | null = null
-    let worldBibleNext = ''
 
     if (targetMode === 'chapter_body_append' || targetMode === 'chapter_body_replace' || targetMode === 'chapter_outline_replace') {
         if (!chapter) {
@@ -94,12 +93,10 @@ export default function TextBackfillForm(p: Props) {
             }
         }
     } else if (targetMode === 'new_world_setting') {
-        if (!title.trim()) targetError = '请填写世界观小节标题。'
-        const before = project.world_bible.replace(/\s/g, '').length
-        worldBibleNext = [project.world_bible.trim(), `## ${title.trim()}\n\n${output}`].filter(Boolean).join('\n\n')
-        resultPreview = `## ${title.trim()}\n\n${output}`
-        targetLabel = `追加到世界观设定：新建「${title.trim() || '未命名'}」小节`
-        previewNote = `世界观规则原 ${before} 字 → 新 ${worldBibleNext.replace(/\s/g, '').length} 字（追加小节）`
+        if (!title.trim()) targetError = '请填写世界观设定标题。'
+        resultPreview = output
+        targetLabel = `新建世界观设定「${title.trim() || '未命名'}」（写入「世界运行规则」分类）`
+        previewNote = `新建设定条目：约 ${output.replace(/\s/g, '').length} 字；保存后可在世界观设定页继续添加子节点`
     } else if (targetMode === 'new_methodology') {
         if (!title.trim()) targetError = '请填写写作方法标题。'
         resultPreview = output
@@ -125,14 +122,16 @@ export default function TextBackfillForm(p: Props) {
                 flash(targetMode === 'chapter_body_append' ? '已追加到章节正文并保存'
                     : targetMode === 'chapter_body_replace' ? '已替换章节正文并保存' : '已替换章节章纲并保存')
             } else if (targetMode === 'new_world_setting') {
-                // 重新读取最新 world_bible，避免覆盖刚保存的世界观内容
-                const fresh = await api.getProject(projectId)
-                const nextBible = [String(fresh.world_bible || '').trim(), `## ${title.trim()}\n\n${output}`].filter(Boolean).join('\n\n')
-                await api.updateProject(projectId, {world_bible: nextBible})
+                const created = await api.saveWorldSetting(projectId, undefined, {
+                    category: 'rules',
+                    parent_id: null,
+                    title: title.trim(),
+                    content: output,
+                }) as {id?: string}
                 await p.onRefreshSources()
-                p.onHighlight?.(['world:bible'])
+                if (created?.id) p.onHighlight?.([`world:setting:${created.id}`])
                 setAppliedKey(key)
-                flash('已追加到世界观设定')
+                flash('已写入世界观设定')
             } else if (targetMode === 'new_methodology') {
                 const created = await api.createMethodology({
                     title: title.trim(),
@@ -176,13 +175,13 @@ export default function TextBackfillForm(p: Props) {
 
             {(targetMode === 'new_world_setting' || targetMode === 'new_methodology') && (
                 <label className="grid gap-1.5">
-                    <span className={labelClass}>{targetMode === 'new_world_setting' ? '新小节标题（写成 ## 标题）' : '方法标题'}</span>
+                    <span className={labelClass}>{targetMode === 'new_world_setting' ? '设定标题' : '方法标题'}</span>
                     <input value={title} className={fieldClass}
                            placeholder={targetMode === 'new_world_setting' ? '例如：后院 / 潮汐历法' : '例如：场景目标法'}
                            onChange={event => setTitle(event.target.value)}/>
                     <span className={helperClass}>
                         {targetMode === 'new_world_setting'
-                            ? '写入后可在「世界观设定」继续编辑；用 Markdown 标题（## / ###）即可自动形成素材树层级。'
+                            ? '写入后可在「世界观设定」继续编辑、移动到其他分类或添加下级节点。'
                             : '写作方法库为全局共享；写入后可在「写作方法库」继续编辑或停用。'}
                     </span>
                 </label>

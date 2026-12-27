@@ -1,6 +1,10 @@
 import {useMemo, useState} from 'react'
-import {Pencil, Plus, Search, Users, WandSparkles} from 'lucide-react'
+import {AlertTriangle, Pencil, Plus, Search, Trash2, Users, WandSparkles} from 'lucide-react'
 import {Button} from '@/components/ui/button'
+import {
+    AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+    AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from '@/components/ui/alert-dialog'
 import {Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle} from '@/components/ui/empty'
 import PageHeader from '@/components/composed/PageHeader'
 import MarkdownContent from '@/components/ui/markdown-content'
@@ -9,9 +13,12 @@ import type {Character, Entity, HistoryEntry, Memory} from '@/lib/types'
 
 type Props = {
     memory: Memory | null
+    busy: string
     onEditCharacter: (character?: Character) => void
     onEditEntity: (entity?: Entity) => void
     onGenerate: () => void
+    onDeleteCharacter: (id: string) => void
+    onDeleteEntity: (id: string) => void
 }
 
 type CategoryKey = 'all' | 'character' | 'item' | 'location' | 'faction' | 'skill' | 'other'
@@ -263,6 +270,34 @@ export default function CharactersView(p: Props) {
                             <Button variant="outline" size="sm" onClick={() => edit(selected)}>
                                 <Pencil size={14}/>编辑档案
                             </Button>
+                            <AlertDialog>
+                                <AlertDialogTrigger asChild>
+                                    <Button variant="outline" size="sm" className="text-danger hover:text-danger"
+                                            disabled={!!p.busy}>
+                                        <Trash2 size={14}/>删除档案
+                                    </Button>
+                                </AlertDialogTrigger>
+                                <AlertDialogContent>
+                                    <AlertDialogHeader>
+                                        <AlertDialogTitle className="flex items-center gap-2">
+                                            <AlertTriangle size={16} className="text-danger"/>
+                                            删除{selected.kind === 'character' ? '人物' : '实体'}「{selected.name}」？
+                                        </AlertDialogTitle>
+                                        <AlertDialogDescription>
+                                            将永久删除该档案及其状态变化记录，已确认的故事事件与人物认知会保留。此操作无法恢复。
+                                        </AlertDialogDescription>
+                                    </AlertDialogHeader>
+                                    <AlertDialogFooter>
+                                        <AlertDialogCancel>取消</AlertDialogCancel>
+                                        <AlertDialogAction variant="destructive"
+                                                           onClick={() => selected.kind === 'character'
+                                                               ? p.onDeleteCharacter(selected.id)
+                                                               : p.onDeleteEntity(selected.id)}>
+                                            删除
+                                        </AlertDialogAction>
+                                    </AlertDialogFooter>
+                                </AlertDialogContent>
+                            </AlertDialog>
                         </div>
 
                         <div className="my-4 grid grid-cols-3 gap-2.5">

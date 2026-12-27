@@ -1689,8 +1689,10 @@ export async function dispatchApi(method: string, segments: string[], body: any 
         }
         if (segments[2] === 'characters' && segments.length === 3 && verb === 'POST') return createCharacter(projectId, body)
         if (segments[2] === 'characters' && segments[3] && segments.length === 4 && verb === 'PATCH') return updateCharacter(projectId, segments[3], body, 'character')
+        if (segments[2] === 'characters' && segments[3] && segments.length === 4 && verb === 'DELETE') return deleteCharacterOrEntity(projectId, segments[3], 'character')
         if (segments[2] === 'entities' && segments.length === 3 && verb === 'POST') return createEntity(projectId, body)
         if (segments[2] === 'entities' && segments[3] && segments.length === 4 && verb === 'PATCH') return updateCharacter(projectId, segments[3], body, 'entity')
+        if (segments[2] === 'entities' && segments[3] && segments.length === 4 && verb === 'DELETE') return deleteCharacterOrEntity(projectId, segments[3], 'entity')
         if (segments[2] === 'search' && verb === 'POST') {
             projectById(projectId)
             const query = requireString(body.query).trim()
@@ -1945,6 +1947,25 @@ function createEntity(projectId: string, body: any) {
         aliases: body.aliases || [],
         current_state: body.current_state || {}
     }
+}
+
+function deleteCharacterOrEntity(projectId: string, id: string, kind: 'character' | 'entity') {
+    const table = kind === 'character' ? 'characters' : 'entities'
+    projectById(projectId)
+    const existing = one(`SELECT id, name
+                          FROM ${table}
+                          WHERE id = ?
+                            AND project_id = ?`, id, projectId)
+    if (!existing) fail(kind === 'character' ? '人物不存在' : '实体不存在', 404)
+    transaction(() => {
+        // 事件保留故事事实；人物被删除后把 subject_id 回写为姓名，避免悬空 ID。
+        if (kind === 'character') {
+            run('UPDATE events SET subject_id=? WHERE project_id=? AND subject_id=?', existing.name, projectId, id)
+        }
+        // 状态变化历史通过外键级联删除；knowledge_changes.character_id 置空但保留认知记录。
+        run(`DELETE FROM ${table} WHERE id=? AND project_id=?`, id, projectId)
+    })
+    return {deleted: true, id}
 }
 
 function updateCharacter(projectId: string, entityId: string, body: any, kind: 'character' | 'entity') {

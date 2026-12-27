@@ -105,10 +105,14 @@ export const api = {
                 body: JSON.stringify(payload)
             })
             : request(`/projects/${projectId}/characters`, {method: 'POST', body: JSON.stringify(payload)}),
+    deleteCharacter: (projectId: string, characterId: string) =>
+        request<{deleted: boolean; id: string}>(`/projects/${projectId}/characters/${characterId}`, {method: 'DELETE'}),
     saveEntity: (projectId: string, entityId: string | undefined, payload: Record<string, unknown>) =>
         entityId
             ? request(`/projects/${projectId}/entities/${entityId}`, {method: 'PATCH', body: JSON.stringify(payload)})
             : request(`/projects/${projectId}/entities`, {method: 'POST', body: JSON.stringify(payload)}),
+    deleteEntity: (projectId: string, entityId: string) =>
+        request<{deleted: boolean; id: string}>(`/projects/${projectId}/entities/${entityId}`, {method: 'DELETE'}),
     saveWorldSetting: (projectId: string, settingId: string | undefined, payload: Record<string, unknown>) =>
         settingId
             ? request(`/projects/${projectId}/world-settings/${settingId}`, {method: 'PATCH', body: JSON.stringify(payload)})

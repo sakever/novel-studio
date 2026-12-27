@@ -303,6 +303,18 @@ function App() {
     const updateKnowledge = (id: string, patch: Record<string, unknown>) =>
         editMemory(projectId => api.updateKnowledge(projectId, id, patch))
     const deleteKnowledge = (id: string) => editMemory(projectId => api.deleteKnowledge(projectId, id))
+    const deleteCharacter = (id: string) => run('delete-character', async () => {
+        if (!project) return
+        await api.deleteCharacter(project.id, id)
+        await reloadMemory()
+        flash('人物档案已删除')
+    })
+    const deleteEntity = (id: string) => run('delete-entity', async () => {
+        if (!project) return
+        await api.deleteEntity(project.id, id)
+        await reloadMemory()
+        flash('实体档案已删除')
+    })
 
     // ---------- 人物 / 实体 ----------
     const openCharacterEditor = (c?: Character) => {
@@ -560,9 +572,9 @@ function App() {
                                    onReload={() => loadProject(project.id)}/>
                     )}
                     {view === 'characters' && (
-                        <CharactersView memory={memory} onEditCharacter={openCharacterEditor}
-                                        onEditEntity={openEntityEditor}
-                                        onGenerate={openGenerateCharacter}/>
+                        <CharactersView memory={memory} busy={busy} onEditCharacter={openCharacterEditor}
+                                        onEditEntity={openEntityEditor} onGenerate={openGenerateCharacter}
+                                        onDeleteCharacter={deleteCharacter} onDeleteEntity={deleteEntity}/>
                     )}
                     {view === 'memory' && (
                         <MemoryView memory={memory}

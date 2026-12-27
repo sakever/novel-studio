@@ -161,7 +161,7 @@ function InputBlockControl(p: {
                     </span>
                     {source.type === 'chapter' && resolvedChapter && resolvedChapter.id === chapter?.id && (
                         <button type="button" className="text-primary hover:underline" onClick={p.onOpenDocument}>
-                            在「文档」中编辑
+                            在「写作」中编辑
                         </button>
                     )}
                 </div>

@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
-import {AlertTriangle, ClipboardPaste, FileText, LoaderCircle, RefreshCw} from 'lucide-react'
+import {AlertTriangle, Layers, LoaderCircle, PenLine, RefreshCw} from 'lucide-react'
 import {Button} from '@/components/ui/button'
 import {ResizableHandle, ResizablePanel, ResizablePanelGroup} from '@/components/ui/resizable'
 import {api} from '@/lib/api'
@@ -14,7 +14,7 @@ import MaterialTree from './MaterialTree'
 import AssemblePanel from './AssemblePanel'
 import TemplateEditorSheet, {type TemplateEditorMode} from './TemplateEditorSheet'
 import BackfillPanel from './BackfillPanel'
-import ChapterDocumentEditor from './ChapterDocumentEditor'
+import ChapterWritingDesk from './ChapterWritingDesk'
 import {cn} from '@/lib/utils'
 
 type Props = {
@@ -71,7 +71,7 @@ export default function PromptWorkbench({
     const [inputsByTemplate, setInputsByTemplate] = useState<Record<string, Record<string, InputRuntime>>>({})
     const [manualPrompt, setManualPrompt] = useState<string | null>(null)
     const [promptView, setPromptView] = useState<'blocks' | 'full'>('blocks')
-    const [rightTab, setRightTab] = useState<'backfill' | 'document'>('backfill')
+    const [studioMode, setStudioMode] = useState<'write' | 'assemble'>('write')
     const [mobilePane, setMobilePane] = useState<'materials' | 'assemble' | 'right'>('assemble')
     const [templateEditor, setTemplateEditor] = useState<{mode: TemplateEditorMode; source: PromptTemplate | null} | null>(null)
     const [highlightIds, setHighlightIds] = useState<string[]>([])
@@ -309,32 +309,12 @@ export default function PromptWorkbench({
     }
 
     const rightPanel = <section className="wb-panel flex h-full min-h-0 flex-col overflow-hidden">
-        <div role="tablist" aria-label="回填与文档" className="flex shrink-0 border-b border-line px-2">
-            {([
-                ['backfill', '回填', ClipboardPaste],
-                ['document', '文档', FileText],
-            ] as const).map(([key, label, Icon]) => {
-                const active = rightTab === key
-                return <button key={key} type="button" role="tab" aria-selected={active}
-                               className={cn('relative flex h-10 flex-1 items-center justify-center gap-1.5 px-2 type-caption font-medium transition-colors',
-                                   active ? 'text-primary after:absolute after:inset-x-3 after:bottom-0 after:h-[3px] after:rounded-full after:bg-primary'
-                                       : 'text-muted-foreground hover:text-foreground')}
-                               onClick={() => setRightTab(key)}>
-                    <Icon size={14}/>{label}
-                    {key === 'document' && dirty && <span className="size-1.5 rounded-full bg-amber" aria-label="有未保存修改"/>}
-                </button>
-            })}
-        </div>
-        <div className={cn('min-h-0 flex-1 overflow-y-auto p-3', rightTab !== 'backfill' && 'hidden')}>
+        <div className="min-h-0 flex-1 overflow-y-auto p-3">
             <BackfillPanel projectId={project.id} project={sourceProject ?? project} template={template}
                            chapter={chapter} dirty={dirty} appBusy={busy}
                            onSaveChapter={onSaveChapter} onRefreshSources={refreshSources}
                            onImported={ids => setHighlightIds(ids)}
-                           onOpenDocument={() => setRightTab('document')}/>
-        </div>
-        <div className={cn('min-h-0 flex-1 overflow-hidden', rightTab !== 'document' && 'hidden')}>
-            <ChapterDocumentEditor chapter={chapter} busy={busy} dirty={dirty}
-                                   onEdit={onEditChapter} onSave={onSaveChapter}/>
+                           onOpenDocument={() => setStudioMode('write')}/>
         </div>
     </section>
 
@@ -360,7 +340,7 @@ export default function PromptWorkbench({
                        onSetInput={handleSetInput}
                        onExcludeNode={handleExcludeNode}
                        onCopy={() => { void handleCopy() }}
-                       onOpenDocument={() => setRightTab('document')}/>
+                       onOpenDocument={() => setStudioMode('write')}/>
     </div>
 
     const paneButton = (key: 'materials' | 'assemble' | 'right', label: string) => (
@@ -372,29 +352,40 @@ export default function PromptWorkbench({
         </button>
     )
 
-    return <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
+    const modeButton = (key: 'write' | 'assemble', label: string, Icon: typeof PenLine) => {
+        const active = studioMode === key
+        return <button key={key} type="button" role="tab" aria-selected={active}
+                       className={cn('flex h-8 items-center gap-1.5 rounded-sm px-3 type-caption font-medium transition-colors',
+                           active ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}
+                       onClick={() => setStudioMode(key)}>
+            <Icon size={14}/>{label}
+            {key === 'write' && dirty &&
+                <span className={cn('size-1.5 rounded-full', active ? 'bg-primary-foreground' : 'bg-amber')} aria-label="有未保存修改"/>}
+        </button>
+    }
+
+    const assembleContent = loading && !hydrated ? (
+        <div className="wb-panel flex flex-1 items-center justify-center gap-2 p-8 type-caption text-muted-foreground">
+            <LoaderCircle size={16} className="animate-spin"/>正在加载现有设定、记忆与任务模板…
+        </div>
+    ) : loadError && !hydrated ? (
+        <div className="wb-panel flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+            <AlertTriangle size={20} className="text-amber"/>
+            <p className="type-body text-foreground/90">加载工作台数据失败</p>
+            <p className="type-caption text-muted-foreground">{loadError}</p>
+            <Button type="button" variant="outline" size="sm" onClick={() => setReloadToken(value => value + 1)}>
+                <RefreshCw size={14}/>重试
+            </Button>
+        </div>
+    ) : <>
         {!wide && (
-            <div role="tablist" aria-label="工作台面板" className="flex shrink-0 gap-1 rounded-md border border-line bg-panel p-1">
+            <div role="tablist" aria-label="拼接台面板" className="flex shrink-0 gap-1 rounded-md border border-line bg-panel p-1">
                 {paneButton('materials', '素材树')}
                 {paneButton('assemble', '拼接台')}
-                {paneButton('right', '回填 · 文档')}
+                {paneButton('right', '回填')}
             </div>
         )}
-
-        {loading && !hydrated ? (
-            <div className="wb-panel flex flex-1 items-center justify-center gap-2 p-8 type-caption text-muted-foreground">
-                <LoaderCircle size={16} className="animate-spin"/>正在加载现有设定、记忆与任务模板…
-            </div>
-        ) : loadError && !hydrated ? (
-            <div className="wb-panel flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-                <AlertTriangle size={20} className="text-amber"/>
-                <p className="type-body text-foreground/90">加载工作台数据失败</p>
-                <p className="type-caption text-muted-foreground">{loadError}</p>
-                <Button type="button" variant="outline" size="sm" onClick={() => setReloadToken(value => value + 1)}>
-                    <RefreshCw size={14}/>重试
-                </Button>
-            </div>
-        ) : wide ? (
+        {wide ? (
             <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
                 <ResizablePanel defaultSize="24%" minSize="220px" maxSize="420px" className="flex h-full min-h-0 min-w-0 flex-col">
                     {treePanel}
@@ -415,6 +406,25 @@ export default function PromptWorkbench({
                 <div className={cn('h-full min-h-0', mobilePane !== 'right' && 'hidden')}>{rightPanel}</div>
             </div>
         )}
+    </>
+
+    return <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
+        <div className="flex shrink-0 items-center justify-between gap-3">
+            <div role="tablist" aria-label="工作台模式" className="flex shrink-0 gap-1 rounded-md border border-line bg-panel p-1">
+                {modeButton('write', '写作', PenLine)}
+                {modeButton('assemble', '提示词拼接', Layers)}
+            </div>
+            <span className="hidden min-w-0 truncate type-caption text-muted-foreground md:inline">
+                {studioMode === 'write'
+                    ? '直接编辑当前章节的章纲与正文，保存时校验修订版本。'
+                    : '勾选素材、选择任务模板，拼出提示词并回填生成结果。'}
+            </span>
+        </div>
+
+        {studioMode === 'write' ? (
+            <ChapterWritingDesk chapter={chapter} busy={busy} dirty={dirty}
+                                onEdit={onEditChapter} onSave={onSaveChapter}/>
+        ) : assembleContent}
 
         <TemplateEditorSheet open={!!templateEditor}
                              mode={templateEditor?.mode || 'create'}

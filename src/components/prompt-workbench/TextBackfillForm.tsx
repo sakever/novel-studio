@@ -68,7 +68,7 @@ export default function TextBackfillForm(p: Props) {
         if (!chapter) {
             targetError = '当前没有章节，请先在侧栏新建或选择章节。'
         } else if (dirty) {
-            targetError = '当前章节有未保存修改，请先在「文档」中保存或放弃修改，再回填。'
+            targetError = '当前章节有未保存修改，请先在「写作」中保存或放弃修改，再回填。'
         }
         if (chapter) {
             const chapterName = chapterDisplayName(chapter)
@@ -191,7 +191,7 @@ export default function TextBackfillForm(p: Props) {
             {targetMode.startsWith('chapter') && chapter && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-panel-raised/40 px-3 py-2 type-caption text-muted-foreground">
                     <span>{chapterDisplayName(chapter)}</span>
-                    <button type="button" className="text-primary hover:underline" onClick={p.onOpenDocument}>打开文档</button>
+                    <button type="button" className="text-primary hover:underline" onClick={p.onOpenDocument}>打开写作台</button>
                 </div>
             )}
         </div>

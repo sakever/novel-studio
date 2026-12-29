@@ -3,10 +3,11 @@ import {AlertTriangle, Layers, LoaderCircle, PenLine, RefreshCw} from 'lucide-re
 import {Button} from '@/components/ui/button'
 import {ResizableHandle, ResizablePanel, ResizablePanelGroup} from '@/components/ui/resizable'
 import {api} from '@/lib/api'
+import {readModelStream} from '@/lib/modelStream'
 import {flash} from '@/lib/toast'
 import {useMediaQuery} from '@/hooks/useMediaQuery'
 import type {Chapter, Memory, Methodology, Project, ViewKey} from '@/lib/types'
-import type {InputRuntime, PromptTemplate, SelectionMap} from '@/lib/prompt-workbench/types'
+import type {GenerationState, InputRuntime, PromptTemplate, SelectionMap} from '@/lib/prompt-workbench/types'
 import {buildPrompt} from '@/lib/prompt-workbench/assembly'
 import {buildMaterialView} from '@/lib/prompt-workbench/material-view'
 import {pruneSelection, toggleSelection} from '@/lib/prompt-workbench/selection'
@@ -29,6 +30,7 @@ type Props = {
     onExtract: () => void
     memoryConfirmed: boolean
     onSourcesChanged: () => Promise<void>
+    onConfirmModelCall: (title: string, body: string, confirmLabel: string, action: () => void) => void
 }
 
 type StoredWorkspace = {
@@ -58,6 +60,7 @@ function readWorkspace(projectId: string): StoredWorkspace {
  */
 export default function PromptWorkbench({
     project, chapters, chapter, busy, dirty, onEditChapter, onSaveChapter, onOpenView, onExtract, memoryConfirmed, onSourcesChanged,
+    onConfirmModelCall,
 }: Props) {
     const [sourceProject, setSourceProject] = useState<Project | null>(null)
     const [memory, setMemory] = useState<Memory | null>(null)
@@ -73,6 +76,9 @@ export default function PromptWorkbench({
     const [inputsByTemplate, setInputsByTemplate] = useState<Record<string, Record<string, InputRuntime>>>({})
     const [manualPrompt, setManualPrompt] = useState<string | null>(null)
     const [promptView, setPromptView] = useState<'blocks' | 'full'>('blocks')
+    const [rawOutput, setRawOutput] = useState('')
+    const [generation, setGeneration] = useState<GenerationState>({status: 'idle'})
+    const generationControllerRef = useRef<AbortController | null>(null)
     const [studioMode, setStudioMode] = useState<'write' | 'assemble'>('write')
     const [mobilePane, setMobilePane] = useState<'materials' | 'assemble' | 'right'>('assemble')
     const [templateEditor, setTemplateEditor] = useState<{mode: TemplateEditorMode; source: PromptTemplate | null} | null>(null)
@@ -236,6 +242,68 @@ export default function PromptWorkbench({
         lastDerivedRef.current = derivedPrompt
     }
 
+    // 切换模板时停止正在进行的生成并清空输出区
+    useEffect(() => {
+        const controller = generationControllerRef.current
+        generationControllerRef.current = null
+        controller?.abort()
+        setRawOutput('')
+        setGeneration({status: 'idle'})
+    }, [currentTemplateId])
+
+    useEffect(() => () => {
+        const controller = generationControllerRef.current
+        generationControllerRef.current = null
+        controller?.abort()
+    }, [])
+
+    const startGeneration = async (prompt: string) => {
+        generationControllerRef.current?.abort()
+        const controller = new AbortController()
+        generationControllerRef.current = controller
+        setRawOutput('')
+        setGeneration({status: 'streaming'})
+        try {
+            const response = await api.generateStream(project.id, {prompt}, controller.signal)
+            const done = await readModelStream(response, text => {
+                if (generationControllerRef.current === controller) setRawOutput(prev => prev + text)
+            })
+            if (generationControllerRef.current !== controller) return
+            generationControllerRef.current = null
+            setGeneration({status: 'done', model: done.model, isDemo: done.is_demo})
+            flash(done.is_demo ? '演示模式未调用真实模型' : '模型生成完成，请检查后回填')
+        } catch (error) {
+            if (generationControllerRef.current !== controller) return
+            generationControllerRef.current = null
+            if (controller.signal.aborted) {
+                setGeneration({status: 'stopped'})
+                flash('已停止生成，已保留已生成内容', 'info')
+            } else {
+                const message = error instanceof Error ? error.message : '模型生成失败'
+                setGeneration({status: 'error', message})
+                flash(message, 'error')
+            }
+        }
+    }
+
+    const stopGeneration = () => {
+        generationControllerRef.current?.abort()
+    }
+
+    const handleGenerate = () => {
+        const prompt = promptText
+        if (!prompt.trim()) {
+            flash('提示词为空，请先选择模板、素材或填写输入', 'error')
+            return
+        }
+        onConfirmModelCall(
+            '调用模型生成？',
+            `将把当前完整提示词（约 ${prompt.replace(/\s/g, '').length} 字）发送给模型，生成结果会流式写入右侧「回填结果」；不会自动写入章节、设定或记忆，仍需你确认回填。`,
+            '开始生成',
+            () => { void startGeneration(prompt) },
+        )
+    }
+
     const handleCopy = async () => {
         if (!promptText.trim()) {
             flash('提示词为空，请先选择模板、素材或填写输入', 'error')
@@ -314,6 +382,8 @@ export default function PromptWorkbench({
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
             <BackfillPanel projectId={project.id} project={sourceProject ?? project} template={template}
                            chapter={chapter} dirty={dirty} appBusy={busy}
+                           rawOutput={rawOutput} onRawOutputChange={setRawOutput}
+                           generation={generation} onStopGeneration={stopGeneration}
                            onSaveChapter={onSaveChapter} onRefreshSources={refreshSources}
                            onImported={ids => setHighlightIds(ids)}
                            onOpenDocument={() => setStudioMode('write')}/>
@@ -331,6 +401,8 @@ export default function PromptWorkbench({
                        chapter={chapter} assembly={assembly} inputs={currentInputs}
                        promptText={promptText} manualPrompt={manualPrompt} baseChanged={baseChanged}
                        promptView={promptView} onPromptViewChange={setPromptView}
+                       generating={generation.status === 'streaming'}
+                       onGenerate={handleGenerate} onStopGenerate={stopGeneration}
                        onSelectTemplate={selectTemplate}
                        onCreateTemplate={() => setTemplateEditor({mode: 'create', source: null})}
                        onDuplicateTemplate={() => template && setTemplateEditor({mode: 'create', source: template})}
@@ -419,7 +491,7 @@ export default function PromptWorkbench({
             <span className="hidden min-w-0 truncate type-caption text-muted-foreground md:inline">
                 {studioMode === 'write'
                     ? '直接编辑当前章节的章纲与正文，保存时校验修订版本。'
-                    : '勾选素材、选择任务模板，拼出提示词并回填生成结果。'}
+                    : '勾选素材、选择任务模板，拼出提示词后可直接调用模型生成或复制到网页 AI，再回填结果。'}
             </span>
         </div>
 

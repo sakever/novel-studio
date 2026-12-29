@@ -2014,6 +2014,52 @@ function updateCharacter(projectId: string, entityId: string, body: any, kind: '
     }
 }
 
+const DIRECT_GENERATION_SYSTEM = '你是严格遵循用户指令的中文写作与编辑助手。请只输出用户要求的最终结果，不要复述提示词，不要添加任务外的解释或说明。'
+
+/** 直接调用已配置模型生成：把拼接台组装的完整提示词作为用户消息，SSE 流式返回结果。 */
+export async function createPromptStream(projectId: string, body: any, signal?: AbortSignal): Promise<Response> {
+    const project = projectById(projectId)
+    const prompt = requireString(body.prompt).trim()
+    if (!prompt) fail('提示词为空，请先选择模板、素材或填写输入', 400)
+    if (prompt.length > 300000) fail('提示词过长（超过 30 万字符），请精简素材后再生成', 400)
+    const system = requireString(body.system).trim() || DIRECT_GENERATION_SYSTEM
+    const isDemo = Boolean(project.is_demo) || !LLM_ENABLED
+    const encoder = new TextEncoder()
+    const event = (name: string, payload: unknown) => encoder.encode(`event: ${name}\ndata: ${JSON.stringify(payload)}\n\n`)
+    const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+            try {
+                let model = 'demo'
+                if (isDemo) {
+                    const message = '（演示模式）未发起真实模型调用：当前是演示项目或服务端未配置模型 API。请先在 .env 配置 LLM_BASE_URL、LLM_API_KEY、LLM_MODEL 后重试，或复制提示词到网页 AI 生成后粘贴回填。'
+                    for (let index = 0; index < message.length; index += 30) controller.enqueue(event('delta', {text: message.slice(index, index + 30)}))
+                } else {
+                    model = LLM_MODEL
+                    for await (const text of await streamModelText(system, prompt, LLM_MAX_OUTPUT_TOKENS, signal)) {
+                        if (signal?.aborted) break
+                        controller.enqueue(event('delta', {text}))
+                    }
+                }
+                controller.enqueue(event('done', {is_demo: isDemo, model}))
+            } catch (error) {
+                if (!signal?.aborted) controller.enqueue(event('error', {message: error instanceof Error ? error.message : '模型生成失败'}))
+            } finally {
+                try {
+                    controller.close()
+                } catch { /* client may have stopped the stream */
+                }
+            }
+        },
+    })
+    return new Response(stream, {
+        headers: {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache, no-transform',
+            'X-Accel-Buffering': 'no'
+        }
+    })
+}
+
 export async function createDraftStream(projectId: string, chapterId: string, body: any, signal?: AbortSignal): Promise<Response> {
     const project = projectById(projectId)
     const chapter = chapterById(projectId, chapterId)

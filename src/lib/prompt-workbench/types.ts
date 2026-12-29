@@ -147,6 +147,14 @@ export type BuildPromptInput = {
     currentChapterId: string | null
 }
 
+/** 拼接台直接调用模型的生成状态。 */
+export type GenerationState =
+    | {status: 'idle'}
+    | {status: 'streaming'}
+    | {status: 'stopped'}
+    | {status: 'done'; model?: string; isDemo?: boolean}
+    | {status: 'error'; message: string}
+
 export const DEFAULT_MATERIAL_KINDS = [
     '背景', '人物', '地点', '势力', '物品', '事件', '伏笔',
     '文风', '示例', '方法', '套路', '黄金三章', '其他',

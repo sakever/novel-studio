@@ -149,4 +149,18 @@ export const api = {
         request<{deleted: boolean}>(`/projects/${projectId}/prompt-templates/${encodeURIComponent(templateId)}`, {method: 'DELETE'}),
     restoreDefaultTemplates: (projectId: string) =>
         request<PromptTemplate[]>(`/projects/${projectId}/prompt-templates/restore-defaults`, {method: 'POST', body: '{}'}),
+    // 直接调用已配置模型生成：返回 SSE 流，由 readModelStream 解析
+    generateStream: async (projectId: string, payload: {prompt: string; system?: string}, signal?: AbortSignal) => {
+        try {
+            return await fetch(`${API}/projects/${projectId}/generate-stream`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(payload),
+                signal,
+            })
+        } catch (error) {
+            if (signal?.aborted) throw error
+            throw new ApiError(OFFLINE_MESSAGE)
+        }
+    },
 }

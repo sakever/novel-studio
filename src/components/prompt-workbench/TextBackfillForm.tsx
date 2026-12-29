@@ -29,6 +29,9 @@ type Props = {
     chapter: Chapter | null
     dirty: boolean
     appBusy?: string
+    rawOutput: string
+    onRawOutputChange: (value: string) => void
+    generating: boolean
     onSaveChapter: (updates?: Partial<Chapter>) => Promise<Chapter | null | undefined>
     onRefreshSources: () => Promise<void>
     onHighlight?: (nodeIds: string[]) => void
@@ -37,8 +40,7 @@ type Props = {
 
 /** 文本回填：写入当前章节，或追加到世界观设定 / 写作方法库等现有数据来源。 */
 export default function TextBackfillForm(p: Props) {
-    const {projectId, template, chapter, dirty} = p
-    const [rawOutput, setRawOutput] = useState('')
+    const {projectId, template, chapter, dirty, rawOutput} = p
     const [targetMode, setTargetMode] = useState<TargetMode>('none')
     const [title, setTitle] = useState(template.name)
     const [appliedKey, setAppliedKey] = useState('')
@@ -48,7 +50,6 @@ export default function TextBackfillForm(p: Props) {
     useEffect(() => {
         const mode = template.default_backfill.mode
         setTargetMode(VALID_MODES.has(mode as TargetMode) ? mode as TargetMode : 'none')
-        setRawOutput('')
         setTitle(template.name)
         setAppliedKey('')
         setLocalBusy('')
@@ -104,7 +105,7 @@ export default function TextBackfillForm(p: Props) {
         previewNote = `新建条目：约 ${output.replace(/\s/g, '').length} 字`
     }
 
-    const canApply = !!output && !targetError && targetMode !== 'none' && !localBusy && !p.appBusy
+    const canApply = !!output && !targetError && targetMode !== 'none' && !localBusy && !p.appBusy && !p.generating
     const actionKey = JSON.stringify([targetMode, title.trim(), output])
     const alreadyApplied = !!actionKey && appliedKey === actionKey
 
@@ -157,11 +158,12 @@ export default function TextBackfillForm(p: Props) {
 
     return <div className="space-y-4">
         <label className="grid gap-1.5">
-            <span className={labelClass}>粘贴 AI 输出文本</span>
-            <textarea value={rawOutput} rows={7} aria-label="粘贴 AI 输出文本"
-                      className={cn(textareaClass, 'min-h-36 font-serif')}
-                      placeholder="把网页 AI 生成的正文粘贴到这里，然后在下面选择回填目标…"
-                      onChange={event => { setRawOutput(event.target.value); setError('') }}/>
+            <span className={labelClass}>AI 输出文本</span>
+            <textarea value={rawOutput} rows={7} aria-label="AI 输出文本"
+                      readOnly={p.generating}
+                      className={cn(textareaClass, 'min-h-36 font-serif', p.generating && 'opacity-80')}
+                      placeholder="点击拼接台「调用模型生成」，或把网页 AI 生成的正文粘贴到这里，然后在下面选择回填目标…"
+                      onChange={event => { p.onRawOutputChange(event.target.value); setError('') }}/>
         </label>
 
         <div className="grid gap-2">

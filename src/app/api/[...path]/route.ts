@@ -1,4 +1,4 @@
-import {ApiFault, createDraftStream, dispatchApi} from '@/lib/server/novel-service'
+import {ApiFault, createDraftStream, createPromptStream, dispatchApi} from '@/lib/server/novel-service'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -21,6 +21,9 @@ async function handle(request: Request, context: RouteContext) {
         }
         if (method === 'POST' && segments[0] === 'projects' && segments[2] === 'chapters' && segments[4] === 'generate-draft-stream') {
             return await createDraftStream(segments[1], segments[3], body, request.signal)
+        }
+        if (method === 'POST' && segments[0] === 'projects' && segments.length === 3 && segments[2] === 'generate-stream') {
+            return await createPromptStream(segments[1], body, request.signal)
         }
         const result = await dispatchApi(method, segments, body)
         return Response.json(result, {headers: {'Cache-Control': 'no-store'}})

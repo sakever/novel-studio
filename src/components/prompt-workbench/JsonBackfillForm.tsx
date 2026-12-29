@@ -15,6 +15,9 @@ import {badgeClass, helperClass, labelClass, textareaClass} from './ui'
 type Props = {
     projectId: string
     template: PromptTemplate
+    rawOutput: string
+    onRawOutputChange: (value: string) => void
+    generating: boolean
     onRefreshSources: () => Promise<void>
     onImported?: (highlightNodeIds: string[]) => void
 }
@@ -73,8 +76,7 @@ function IssueList({title, issues, tone}: {title: string; issues: ValidationIssu
  * - world_setting：保存为世界观设定条目（世界运行规则分类）
  */
 export default function JsonBackfillForm(p: Props) {
-    const {projectId, template} = p
-    const [rawOutput, setRawOutput] = useState('')
+    const {projectId, template, rawOutput} = p
     const [parseState, setParseState] = useState<ParseState>({kind: 'idle'})
     const [selected, setSelected] = useState<Set<string>>(new Set())
     const [importedIds, setImportedIds] = useState<Set<string>>(new Set())
@@ -86,14 +88,13 @@ export default function JsonBackfillForm(p: Props) {
     const targetClass = target === 'character' ? '位' : '条'
 
     useEffect(() => {
-        setRawOutput('')
         setParseState({kind: 'idle'})
         setSelected(new Set())
         setImportedIds(new Set())
         setLocalBusy('')
         setError('')
         setSuccessMessage('')
-    }, [template.id])
+    }, [template.id, rawOutput])
 
     const plan = parseState.kind === 'ready' ? parseState.plan : null
     const selectedRoots = plan ? plan.roots.filter(root => selected.has(root.tempId)) : []
@@ -101,7 +102,7 @@ export default function JsonBackfillForm(p: Props) {
     const selectedCount = countPlanNodes(selectedRoots.map(root => root.node))
     const hasImported = importedIds.size > 0
     const tooManyCharacters = target === 'character' && eligibleRoots.length > 10
-    const canImport = eligibleRoots.length > 0 && !localBusy && !tooManyCharacters
+    const canImport = eligibleRoots.length > 0 && !localBusy && !tooManyCharacters && !p.generating
 
     const parseAndValidate = () => {
         setError('')
@@ -210,33 +211,20 @@ export default function JsonBackfillForm(p: Props) {
         </div>
 
         <label className="grid gap-1.5">
-            <span className={labelClass}>粘贴 AI 输出 JSON</span>
-            <textarea value={rawOutput} rows={8} aria-label="粘贴 AI 输出 JSON" spellCheck={false}
-                      className={cn(textareaClass, 'min-h-40 font-mono type-caption leading-relaxed')}
-                      placeholder={'支持纯 JSON、Markdown 代码围栏，或 JSON 前后带说明文字。\n例如：```json\\n[{...}]\\n```'}
-                      onChange={event => {
-                          setRawOutput(event.target.value)
-                          setParseState({kind: 'idle'})
-                          setSelected(new Set())
-                          setImportedIds(new Set())
-                          setError('')
-                          setSuccessMessage('')
-                      }}/>
+            <span className={labelClass}>AI 输出 JSON</span>
+            <textarea value={rawOutput} rows={8} aria-label="AI 输出 JSON" spellCheck={false}
+                      readOnly={p.generating}
+                      className={cn(textareaClass, 'min-h-40 font-mono type-caption leading-relaxed', p.generating && 'opacity-80')}
+                      placeholder={'点击拼接台「调用模型生成」，或粘贴 AI 输出的 JSON。\n支持纯 JSON、Markdown 代码围栏，或 JSON 前后带说明文字。\n例如：```json\\n[{...}]\\n```'}
+                      onChange={event => p.onRawOutputChange(event.target.value)}/>
         </label>
 
         <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" variant="outline" size="sm" disabled={!rawOutput.trim() || !!localBusy} onClick={parseAndValidate}>
+            <Button type="button" variant="outline" size="sm" disabled={!rawOutput.trim() || !!localBusy || p.generating} onClick={parseAndValidate}>
                 <Braces size={14}/>解析并校验
             </Button>
-            <Button type="button" variant="ghost" size="sm" disabled={!rawOutput || !!localBusy}
-                    onClick={() => {
-                        setRawOutput('')
-                        setParseState({kind: 'idle'})
-                        setSelected(new Set())
-                        setImportedIds(new Set())
-                        setError('')
-                        setSuccessMessage('')
-                    }}>
+            <Button type="button" variant="ghost" size="sm" disabled={!rawOutput || !!localBusy || p.generating}
+                    onClick={() => p.onRawOutputChange('')}>
                 <Trash2 size={14}/>清空
             </Button>
             <span className={helperClass}>未知字段会提示并忽略</span>

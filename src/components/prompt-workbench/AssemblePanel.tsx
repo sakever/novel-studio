@@ -1,5 +1,5 @@
 import {useMemo} from 'react'
-import {AlertTriangle, Braces, Copy, FileText, Plus, RefreshCw, RotateCcw, Sparkles, X} from 'lucide-react'
+import {AlertTriangle, Braces, Copy, FileText, Plus, RefreshCw, RotateCcw, Sparkles, Square, X} from 'lucide-react'
 import {Button} from '@/components/ui/button'
 import {Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle} from '@/components/ui/empty'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
@@ -32,6 +32,9 @@ type Props = {
     baseChanged: boolean
     promptView: 'blocks' | 'full'
     onPromptViewChange: (view: 'blocks' | 'full') => void
+    generating: boolean
+    onGenerate: () => void
+    onStopGenerate: () => void
     onSelectTemplate: (templateId: string) => void
     onCreateTemplate: () => void
     onDuplicateTemplate: () => void
@@ -405,9 +408,21 @@ export default function AssemblePanel(p: Props) {
                 ) : <span>正在计算拼接结果…</span>}
                 <span className="text-muted-foreground/80">· {p.manualPrompt !== null ? '复制手改版' : '复制自动组装版'}</span>
             </div>
-            <Button type="button" size="sm" disabled={!p.promptText.trim()} onClick={p.onCopy} title="复制当前完整提示词到剪贴板">
-                <Copy size={14}/>复制提示词
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+                {p.generating ? (
+                    <Button type="button" size="sm" variant="outline" onClick={p.onStopGenerate} title="停止模型生成，保留已生成内容">
+                        <Square size={12}/>停止生成
+                    </Button>
+                ) : (
+                    <Button type="button" size="sm" variant="outline" disabled={!p.promptText.trim()}
+                            onClick={p.onGenerate} title="使用当前完整提示词调用已配置的模型生成到右侧「回填结果」">
+                        <Sparkles size={14}/>调用模型生成
+                    </Button>
+                )}
+                <Button type="button" size="sm" disabled={!p.promptText.trim()} onClick={p.onCopy} title="复制当前完整提示词到剪贴板">
+                    <Copy size={14}/>复制提示词
+                </Button>
+            </div>
         </footer>
     </section>
 }

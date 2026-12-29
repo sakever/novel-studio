@@ -563,7 +563,8 @@ function App() {
                                              onOpenView={next => { setView(next); setMobileNav(false) }}
                                              onExtract={extractMemory}
                                              memoryConfirmed={chapterMemoryConfirmed}
-                                             onSourcesChanged={syncWorkbenchSources}/>
+                                             onSourcesChanged={syncWorkbenchSources}
+                                             onConfirmModelCall={confirmModelCall}/>
                         </div>
                     )}
                     {view === 'world' && (

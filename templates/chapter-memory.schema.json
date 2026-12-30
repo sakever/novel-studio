@@ -11,7 +11,6 @@
     "character_changes": {"type": "array", "items": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}, "change_type": {"type": "string"}, "before": {"type": "string"}, "after": {"type": "string"}, "evidence": {"type": "string"}}}},
     "entity_changes": {"type": "array", "items": {"type": "object", "required": ["name"], "properties": {"entity_type": {"type": "string"}, "name": {"type": "string"}, "change_type": {"type": "string"}, "before": {"type": "string"}, "after": {"type": "string"}, "evidence": {"type": "string"}}}},
     "foreshadowings": {"type": "array", "items": {"type": "object", "required": ["label", "description"], "properties": {"label": {"type": "string"}, "description": {"type": "string"}, "change": {"type": "string", "enum": ["introduced", "reinforced", "revealed", "paid_off", "abandoned"]}, "evidence": {"type": "string"}}}},
-    "knowledge_changes": {"type": "array", "items": {"type": "object", "required": ["character_name", "fact"], "properties": {"character_name": {"type": "string"}, "fact": {"type": "string"}, "source": {"type": "string"}, "certainty": {"type": "string"}}}},
     "emotional_beats": {"type": "array", "items": {"type": "string"}},
     "uncertainties": {"type": "array", "items": {"type": "string"}}
   }

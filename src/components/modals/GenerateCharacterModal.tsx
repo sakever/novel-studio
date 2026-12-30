@@ -12,7 +12,6 @@ const proseFieldClass = fieldClass + ' font-serif'
 const HIT_KIND_LABEL: Record<SearchResultKind, string> = {
     chapter: '章节',
     event: '事件',
-    knowledge: '人物认知',
     foreshadowing: '伏笔',
     character: '人物',
     entity: '实体',

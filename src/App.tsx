@@ -300,9 +300,6 @@ function App() {
     const updateForeshadowing = (id: string, patch: Record<string, unknown>) =>
         editMemory(projectId => api.updateForeshadowing(projectId, id, patch))
     const deleteForeshadowing = (id: string) => editMemory(projectId => api.deleteForeshadowing(projectId, id))
-    const updateKnowledge = (id: string, patch: Record<string, unknown>) =>
-        editMemory(projectId => api.updateKnowledge(projectId, id, patch))
-    const deleteKnowledge = (id: string) => editMemory(projectId => api.deleteKnowledge(projectId, id))
     const deleteCharacter = (id: string) => run('delete-character', async () => {
         if (!project) return
         await api.deleteCharacter(project.id, id)
@@ -582,8 +579,7 @@ function App() {
                                     onGoStudio={() => setView('studio')}
                                     onEditSummary={editSummary}
                                     onUpdateEvent={updateEvent} onDeleteEvent={deleteEvent}
-                                    onUpdateForeshadowing={updateForeshadowing} onDeleteForeshadowing={deleteForeshadowing}
-                                    onUpdateKnowledge={updateKnowledge} onDeleteKnowledge={deleteKnowledge}>
+                                    onUpdateForeshadowing={updateForeshadowing} onDeleteForeshadowing={deleteForeshadowing}>
                             {pendingProposals.map(proposalCard)}
                         </MemoryView>
                     )}

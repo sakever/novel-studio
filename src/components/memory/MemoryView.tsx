@@ -177,44 +177,7 @@ function ForeshadowCard({f, onUpdate, onDelete}: { f: any; onUpdate: (patch: any
     </div>
 }
 
-function KnowledgeCard({k, onUpdate, onDelete}: { k: any; onUpdate: (patch: any) => void; onDelete: () => void }) {
-    const [editing, setEditing] = useState(false)
-    const [draft, setDraft] = useState({character_name: k.character_name, fact: k.fact, source: k.source || '', certainty: k.certainty})
-    const start = () => { setDraft({character_name: k.character_name, fact: k.fact, source: k.source || '', certainty: k.certainty}); setEditing(true) }
-    return <div className={cardClass}>
-        <div className="flex items-start justify-between gap-2">
-            <span className="type-caption text-primary/90">第 {k.chapter_number} 章 · {k.character_name}</span>
-            <CardActions editing={editing} onEdit={start} onDelete={onDelete}/>
-        </div>
-        {editing ? (
-            <div className="mt-2 space-y-2">
-                <input className={fieldClass} value={draft.character_name} placeholder="人物名"
-                       onChange={ev => setDraft({...draft, character_name: ev.target.value})}/>
-                <textarea rows={3} className={fieldClass} value={draft.fact}
-                          onChange={ev => setDraft({...draft, fact: ev.target.value})}/>
-                <div className="grid gap-2 sm:grid-cols-2">
-                    <input className={fieldClass} value={draft.source} placeholder="信息来源（可空）"
-                           onChange={ev => setDraft({...draft, source: ev.target.value})}/>
-                    <input className={fieldClass} value={draft.certainty} placeholder="确定性"
-                           onChange={ev => setDraft({...draft, certainty: ev.target.value})}/>
-                </div>
-                <div className="flex justify-end gap-2">
-                    <Button variant="ghost" size="xs" onClick={() => setEditing(false)}><X size={13}/>取消</Button>
-                    <Button size="xs" onClick={() => { onUpdate(draft); setEditing(false) }}><Check size={13}/>保存</Button>
-                </div>
-            </div>
-        ) : (
-            <>
-                <p className="mt-1.5 type-caption text-foreground/80">{k.fact}</p>
-                <small className="mt-1.5 block type-caption text-muted-foreground">
-                    来源：{k.source || '未注明'} · 确定性：{k.certainty}
-                </small>
-            </>
-        )}
-    </div>
-}
-
-type TabKey = 'events' | 'summaries' | 'foreshadowings' | 'knowledge'
+type TabKey = 'events' | 'summaries' | 'foreshadowings'
 
 type Props = {
     memory: Memory | null
@@ -225,8 +188,6 @@ type Props = {
     onDeleteEvent: (id: string) => void
     onUpdateForeshadowing: (id: string, patch: Record<string, unknown>) => void
     onDeleteForeshadowing: (id: string) => void
-    onUpdateKnowledge: (id: string, patch: Record<string, unknown>) => void
-    onDeleteKnowledge: (id: string) => void
 }
 
 export default function MemoryView(p: Props) {
@@ -236,7 +197,6 @@ export default function MemoryView(p: Props) {
     const events = m?.events ?? []
     const summaries = m?.summaries ?? []
     const foreshadowings = m?.foreshadowings ?? []
-    const knowledge = m?.knowledge_changes ?? []
 
     const nameById = useMemo(() => {
         const map = new Map<string, string>()
@@ -250,7 +210,6 @@ export default function MemoryView(p: Props) {
         ['events', '事件时间线', events.length],
         ['summaries', '章节摘要', summaries.length],
         ['foreshadowings', '伏笔索引', foreshadowings.length],
-        ['knowledge', '人物知识边界', knowledge.length],
     ]
 
     return <div className="mx-auto w-full max-w-[1700px] px-4 py-6 sm:px-6 lg:px-7">
@@ -319,17 +278,6 @@ export default function MemoryView(p: Props) {
                                 </div>
                             )
                         )}
-                        {tab === 'knowledge' && (
-                            knowledge.length === 0 ? <EmptyState text="暂无人物知识记录，用于区分「读者知道」与「角色知道」。"/> : (
-                                <div className="space-y-2.5">
-                                    {knowledge.slice(0, 40).map((k, i) => (
-                                        <KnowledgeCard key={k.id || i} k={k}
-                                                       onUpdate={patch => p.onUpdateKnowledge(k.id, patch)}
-                                                       onDelete={() => p.onDeleteKnowledge(k.id)}/>
-                                    ))}
-                                </div>
-                            )
-                        )}
                     </div>
                 </section>
             </div>
@@ -338,7 +286,7 @@ export default function MemoryView(p: Props) {
                 <section className="wb-panel p-4">
                     <h3 className="m-0 mb-2.5 type-caption font-semibold">记忆状态</h3>
                     <p className="m-0 type-caption text-muted-foreground">
-                        当前已确认事件 {events.length} 项；章节摘要 {summaries.length} 项；人物知识 {knowledge.length} 项；未回收伏笔 {unresolved} 项。
+                        当前已确认事件 {events.length} 项；章节摘要 {summaries.length} 项；未回收伏笔 {unresolved} 项。
                     </p>
                     <div className="my-3.5 h-px bg-line"/>
                     <h3 className="m-0 mb-2.5 type-caption font-semibold">待审核记忆</h3>
@@ -358,7 +306,7 @@ export default function MemoryView(p: Props) {
                 <section className="wb-panel p-4">
                     <h3 className="m-0 mb-2.5 type-caption font-semibold">检索范围</h3>
                     <p className="m-0 type-caption text-muted-foreground">
-                        章节与已批准的事件、人物知识、伏笔、人物和实体档案均可按关键词检索；待审核提案不参与检索，语义检索为后续能力。
+                        章节与已批准的事件、伏笔、人物和实体档案均可按关键词检索；待审核提案不参与检索，语义检索为后续能力。
                     </p>
                 </section>
             </aside>

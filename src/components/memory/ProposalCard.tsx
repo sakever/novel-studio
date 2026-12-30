@@ -22,7 +22,7 @@ type Props = {
 /** 记忆提案卡片：摘要 + 各类变化明细 + 批准/丢弃（丢弃需确认） */
 export default function ProposalCard(p: Props) {
     const {payload, is_demo} = p.proposal
-    const {events, character_changes, entity_changes, knowledge_changes, foreshadowings, uncertainties} = payload
+    const {events, character_changes, entity_changes, foreshadowings, uncertainties} = payload
     const stateChange = (e: any) => {
         const parts: string[] = []
         if (e.profile) parts.push(`档案：${e.profile}`)
@@ -35,7 +35,6 @@ export default function ProposalCard(p: Props) {
         ['事件', events?.map((e: any) => e.description)],
         ['人物变化', character_changes?.map(stateChange)],
         ['实体变化', entity_changes?.map(stateChange)],
-        ['人物认知', knowledge_changes?.map((e: any) => `${e.character_name} 得知 ${e.fact}（${e.source || '来源未记录'}）`)],
         ['伏笔', foreshadowings?.map((e: any) => `${e.label} · ${e.description}（${e.status}）`)],
         ['待核对', uncertainties],
     ]

@@ -320,7 +320,6 @@ function formatSearchHits(hits: SearchResult[]) {
         const chapterLabel = row.chapter_number != null ? `第 ${row.chapter_number} 章` : '未注明章节'
         if (row.kind === 'chapter') return `- [章节] 第 ${row.chapter_number ?? '?'} 章《${row.title}》：${row.snippet}`
         if (row.kind === 'event') return `- [事件] ${chapterLabel} · ${row.title}：${row.snippet}`
-        if (row.kind === 'knowledge') return `- [人物认知] ${chapterLabel} · ${row.title}：${row.snippet}`
         if (row.kind === 'foreshadowing') return `- [伏笔] ${row.title}（第 ${row.chapter_number ?? '?'} 章引入）：${row.snippet}`
         if (row.kind === 'character') return `- [人物] ${row.title}：${row.snippet}`
         if (row.kind === 'entity') return `- [实体] ${row.title}：${row.snippet}`
@@ -378,16 +377,9 @@ function buildContext(projectId: string, currentChapterId: string | null, query 
                           AND canon_status = 'confirmed'
                           AND chapter_number < ?
                         ORDER BY chapter_number DESC LIMIT 35`, projectId, before)
-    const knowledge = all(`SELECT id, chapter_number, character_name, fact, source, certainty
-                           FROM knowledge_changes
-                           WHERE project_id = ?
-                             AND canon_status = 'confirmed'
-                             AND chapter_number < ?
-                           ORDER BY chapter_number DESC LIMIT 60`, projectId, before)
     const exclude = {
         chapterNumbers: new Set<number>([...summaries.map(row => Number(row.number)), ...recent.map(row => Number(row.number))]),
         eventIds: new Set<string>(events.map(row => String(row.id))),
-        knowledgeIds: new Set<string>(knowledge.map(row => String(row.id))),
         foreshadowingIds: new Set<string>(foreshadows.map(row => String(row.id))),
     }
     const retrieved = query.trim()
@@ -416,7 +408,6 @@ function buildContext(projectId: string, currentChapterId: string | null, query 
         section('最近一章正文片段（衔接语感）', recent.map(row => `### 第 ${row.number} 章《${row.title}》\n${String(row.body || '').slice(-3500)}`).join('\n\n')),
         section('尚未回收的伏笔', foreshadows.map(row => `- ${row.label}（第 ${row.introduced_chapter} 章引入，状态=${row.status}）：${row.description}；计划：${row.planned_payoff}`).join('\n')),
         section('近期已确认事件', events.reverse().map(row => `- 第 ${row.chapter_number} 章 [${row.event_type}] ${row.subject_id}：${row.description}（故事时间：${row.story_time || '未注明'}）`).join('\n')),
-        section('人物知识边界（谁知道什么）', knowledge.reverse().map(row => `- ${row.character_name} 在第 ${row.chapter_number} 章得知：${row.fact}；来源：${row.source || '未注明'}；确定性：${row.certainty}`).join('\n')),
     ]
     if (retrieved.length) out.push(section('关键词检索到的历史证据（自动关键词匹配，仅供参考，请核对章节与来源）', formatSearchHits(retrieved)))
     if (current && opts.outline !== false) out.push(section('当前章节已有章纲', current.outline))
@@ -434,7 +425,7 @@ const SYSTEM_FILL = '你是中文长篇网文作者，负责在作者已写好�
 const outlinePrompt = (context: string, chapter: SqlRow, instruction: string) => `请为第 ${chapter.number} 章设计短章纲。\n章节暂定标题：${chapter.title}\n作者补充意图：${instruction || '无'}\n\n【动态上下文】\n${context}\n\n只输出一个 JSON 对象：\n{"goal":"一句话说清本章目标","beats":["关键行动与结果","阻力与选择","转折或信息增量"],"ending":"一句话写明本章收束或留给下一章的钩子"}\n写 3–5 个有因果关系的情节节拍。每个字段或节拍尽量少于 60 字，不能超过 120 字，不要写成正文。`
 const draftPrompt = (context: string, chapter: SqlRow, instruction: string, targetWords: number) => `请创作第 ${chapter.number} 章正文。\n章节标题：${chapter.title}\n目标篇幅：约 ${targetWords} 个中文字符（允许为质量服务而合理浮动，不要注水）。\n额外要求：${instruction || '无'}\n\n【本章章纲】\n${chapter.outline}\n\n【已批准的小说上下文】\n${context}\n\n写作时先在内部检查人物动机、空间位置、人物所知和物品归属，然后直接输出正文。禁止擅自把待定设定写成既定事实。`
 const reviewPrompt = (context: string, chapter: SqlRow) => `请审查第 ${chapter.number} 章《${chapter.title}》。\n\n【已批准上下文】\n${context}\n\n【章纲】\n${chapter.outline}\n\n【正文】\n${chapter.body}\n\n请按“阻断级错误 / 高优先级问题 / 中优先级建议 / 文学表达建议”分层输出。每项尽量引用短句或描述具体段落位置，并说明为什么是问题、建议如何处理。尤其检查死人复活、物品凭空出现、人物越权知情、移动/时间不可能、力量体系矛盾。对于需要语义判断的情况标注“需作者确认”。`
-const memoryPrompt = (context: string, chapter: SqlRow) => `从下面正文中提取正式记忆提案。章节：第 ${chapter.number} 章《${chapter.title}》。\n\n【历史上下文，仅用于判断前后变化】\n${context}\n\n【本章正文】\n${chapter.body}\n\n规则：summary 用 150–300 字概括本章因果和关键信息；events 只抽取正文明确发生的事件，subject_name 尽量使用已有正式名称；character_changes 和 entity_changes 只记录正文中明确发生的变化：change_type 必须是具体的状态字段名（如 所在位置、持有者、身体状况、境界、状态），不要使用 introduced、登场 等事件名，也不要把档案描述写进 after；人物或实体在本章首次登场、或上下文显示档案尚待补充时，用 profile 写 1–2 句稳定的档案描述（身份、外观、用途等），其余情况 profile 留空；knowledge_changes 必须写清楚“哪个人物知道了什么、从哪里得知”，不要把读者知道的信息误写成所有角色都知道；foreshadowings 记录确实新埋设、强化或回收的伏笔。对不确定内容写入 uncertainties。绝不能把章纲中计划但正文没有发生的事写入提案。\n\n输出必须是一个 JSON 对象，所有键名与字段名必须与下面契约完全一致：\n{"summary":"150–300 字本章摘要","story_time":"本章故事内时间","locations":["地点名"],"events":[{"event_type":"story_event","subject_name":"涉及的人物或实体名","description":"正文明确发生的事件","story_time":"","evidence":"正文依据"}],"character_changes":[{"name":"人物名","change_type":"状态字段名，如 所在位置/身体状况/状态","before":"变化前的值","after":"变化后的值","profile":"仅当人物首次登场或档案待补充时填写的档案描述，否则留空","evidence":"正文依据"}],"entity_changes":[{"entity_type":"item/location/faction/skill","name":"实体名","change_type":"状态字段名，如 持有者/位置/状态","before":"","after":"","profile":"仅当实体首次登场或档案待补充时填写的档案描述（用途、外观等），否则留空","evidence":""}],"foreshadowings":[{"label":"伏笔短标签","description":"伏笔内容与回收预期","change":"introduced/strengthened/paid_off","evidence":""}],"knowledge_changes":[{"character_name":"得知信息的人物","fact":"得知的具体事实","source":"信息来源","certainty":"confirmed"}],"emotional_beats":["情绪节拍描述"],"uncertainties":["不确定事项"]}\n数组可以为空，但以上键必须齐全，所有取值均为字符串，不要输出 null。只输出 JSON。`
+const memoryPrompt = (context: string, chapter: SqlRow) => `从下面正文中提取正式记忆提案。章节：第 ${chapter.number} 章《${chapter.title}》。\n\n【历史上下文，仅用于判断前后变化】\n${context}\n\n【本章正文】\n${chapter.body}\n\n规则：summary 用 150–300 字概括本章因果和关键信息；events 只抽取正文明确发生的事件，subject_name 尽量使用已有正式名称；character_changes 和 entity_changes 只记录正文中明确发生的变化：change_type 必须是具体的状态字段名（如 所在位置、持有者、身体状况、境界、状态），不要使用 introduced、登场 等事件名，也不要把档案描述写进 after；人物或实体在本章首次登场、或上下文显示档案尚待补充时，用 profile 写 1–2 句稳定的档案描述（身份、外观、用途等），其余情况 profile 留空；foreshadowings 记录确实新埋设、强化或回收的伏笔。对不确定内容写入 uncertainties。绝不能把章纲中计划但正文没有发生的事写入提案。\n\n输出必须是一个 JSON 对象，所有键名与字段名必须与下面契约完全一致：\n{"summary":"150–300 字本章摘要","story_time":"本章故事内时间","locations":["地点名"],"events":[{"event_type":"story_event","subject_name":"涉及的人物或实体名","description":"正文明确发生的事件","story_time":"","evidence":"正文依据"}],"character_changes":[{"name":"人物名","change_type":"状态字段名，如 所在位置/身体状况/状态","before":"变化前的值","after":"变化后的值","profile":"仅当人物首次登场或档案待补充时填写的档案描述，否则留空","evidence":"正文依据"}],"entity_changes":[{"entity_type":"item/location/faction/skill","name":"实体名","change_type":"状态字段名，如 持有者/位置/状态","before":"","after":"","profile":"仅当实体首次登场或档案待补充时填写的档案描述（用途、外观等），否则留空","evidence":""}],"foreshadowings":[{"label":"伏笔短标签","description":"伏笔内容与回收预期","change":"introduced/strengthened/paid_off","evidence":""}],"emotional_beats":["情绪节拍描述"],"uncertainties":["不确定事项"]}\n数组可以为空，但以上键必须齐全，所有取值均为字符串，不要输出 null。只输出 JSON。`
 
 const fillPrompt = (context: string, body: string, instruction: string) => `下面是作者已经写好的章节正文，其中用一对花括号 { } 括起来的是需要你补写的片段，花括号内是该片段的写作要求。\n\n【片段写作要求】\n${instruction}\n\n【已批准的小说上下文】\n${context || '（暂无，请仅依据正文前后文补写）'}\n\n【作者已写好的正文（含 {} 占位）】\n${body}\n\n请补写花括号标注的那一段，并只输出补写出来的正文文字。`
 
@@ -941,7 +932,6 @@ function rollbackApprovedMemory(projectId: string, chapter: SqlRow, proposal: Sq
     const charHistory = all('SELECT * FROM character_state_history WHERE chapter_id=?', chapter.id)
     const entityHistory = all('SELECT * FROM entity_state_history WHERE chapter_id=?', chapter.id)
     run('DELETE FROM events WHERE project_id=? AND chapter_id=?', projectId, chapter.id)
-    run('DELETE FROM knowledge_changes WHERE project_id=? AND chapter_id=?', projectId, chapter.id)
 
     if (snapshot) {
         const charFields = new Map<string, Set<string>>()
@@ -1364,7 +1354,6 @@ export async function dispatchApi(method: string, segments: string[], body: any 
                         character_changes: [],
                         entity_changes: [],
                         foreshadowings: [],
-                        knowledge_changes: [],
                         emotional_beats: [],
                         uncertainties: ['此提案由本地演示逻辑生成，未使用模型。']
                     }
@@ -1382,16 +1371,11 @@ export async function dispatchApi(method: string, segments: string[], body: any 
                             after: '林舟',
                             evidence: '林舟在旧灯塔找到了铜钥匙。'
                         }]
-                        payload.knowledge_changes = [{
-                            character_name: '林舟',
-                            fact: '铜钥匙能打开档案室。',
-                            source: '守塔人'
-                        }]
                     }
                 } else {
                     const context = buildContext(projectId, chapterId, chapterIntentQuery(chapter))
                     payload = parseModelJson<any>(await llmGenerate(SYSTEM_MEMORY, memoryPrompt(context, chapter), {temperature: 0.2}), '记忆')
-                    for (const key of ['summary', 'events', 'character_changes', 'entity_changes', 'foreshadowings', 'knowledge_changes', 'uncertainties']) {
+                    for (const key of ['summary', 'events', 'character_changes', 'entity_changes', 'foreshadowings', 'uncertainties']) {
                         if (payload[key] == null) payload[key] = key === 'summary' ? '' : []
                     }
                 }
@@ -1535,15 +1519,6 @@ export async function dispatchApi(method: string, segments: string[], body: any 
                             run('INSERT INTO entity_state_history(id,entity_id,chapter_id,chapter_number,field,before_value,after_value,evidence,created_at) VALUES(?,?,?,?,?,?,?,?,?)', makeId('estate'), entityId, chapter.id, chapter.number, field, beforeValue, afterValue, change.evidence || '', timestamp)
                         }
                     }
-                    for (const knowledge of payload.knowledge_changes || []) {
-                        if (!knowledge || typeof knowledge === 'string') continue
-                        const characterName = String(knowledge.character_name || '').trim(),
-                            fact = String(knowledge.fact || '').trim()
-                        if (!characterName || !fact) continue
-                        const character = one('SELECT id FROM characters WHERE project_id=? AND name=?', projectId, characterName)
-                        const duplicate = one('SELECT id FROM knowledge_changes WHERE project_id=? AND chapter_id=? AND character_name=? AND fact=?', projectId, chapter.id, characterName, fact)
-                        if (!duplicate) run('INSERT INTO knowledge_changes(id,project_id,character_id,character_name,fact,source,certainty,chapter_id,chapter_number,canon_status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)', makeId('know'), projectId, character?.id ?? null, characterName, fact, knowledge.source || '', knowledge.certainty || 'confirmed', chapter.id, chapter.number, 'confirmed', timestamp)
-                    }
                     for (const item of payload.foreshadowings || []) {
                         const label = String(item.label || '').trim()
                         if (!label) continue
@@ -1575,8 +1550,6 @@ export async function dispatchApi(method: string, segments: string[], body: any 
         if (segments[2] === 'memory' && segments[3] === 'events' && segments[4] && verb === 'DELETE') return deleteMemoryRow(projectId, segments[4], 'events')
         if (segments[2] === 'memory' && segments[3] === 'foreshadowings' && segments[4] && verb === 'PATCH') return updateForeshadowing(projectId, segments[4], body)
         if (segments[2] === 'memory' && segments[3] === 'foreshadowings' && segments[4] && verb === 'DELETE') return deleteMemoryRow(projectId, segments[4], 'foreshadowings')
-        if (segments[2] === 'memory' && segments[3] === 'knowledge' && segments[4] && verb === 'PATCH') return updateKnowledge(projectId, segments[4], body)
-        if (segments[2] === 'memory' && segments[3] === 'knowledge' && segments[4] && verb === 'DELETE') return deleteMemoryRow(projectId, segments[4], 'knowledge_changes')
         if (segments[2] === 'world-settings' && segments.length === 3 && verb === 'GET') {
             projectById(projectId)
             return listWorldSettings(projectId)
@@ -1853,7 +1826,6 @@ function getMemory(projectId: string) {
     }))
     const world_settings = listWorldSettings(projectId)
     const events = all('SELECT * FROM events WHERE project_id=? ORDER BY chapter_number DESC LIMIT 100', projectId)
-    const knowledge = all('SELECT * FROM knowledge_changes WHERE project_id=? ORDER BY chapter_number DESC LIMIT 200', projectId)
     const foreshadowings = all('SELECT * FROM foreshadowings WHERE project_id=? ORDER BY introduced_chapter', projectId)
     const summaries = all("SELECT id,number,title,summary,status,updated_at FROM chapters WHERE project_id=? AND summary<>'' ORDER BY number DESC LIMIT 30", projectId).reverse()
     const pending = one("SELECT COUNT(*) AS n FROM memory_proposals WHERE project_id=? AND status='pending'", projectId)?.n || 0
@@ -1862,7 +1834,6 @@ function getMemory(projectId: string) {
         entities,
         world_settings,
         events,
-        knowledge_changes: knowledge,
         foreshadowings,
         summaries,
         pending_proposals: pending
@@ -1894,20 +1865,7 @@ function updateForeshadowing(projectId: string, id: string, body: any) {
     return one('SELECT * FROM foreshadowings WHERE id=? AND project_id=?', id, projectId)
 }
 
-function updateKnowledge(projectId: string, id: string, body: any) {
-    projectById(projectId)
-    const row = one('SELECT * FROM knowledge_changes WHERE id=? AND project_id=?', id, projectId)
-    if (!row) fail('人物知识记录不存在', 404)
-    run('UPDATE knowledge_changes SET character_name=?,fact=?,source=?,certainty=? WHERE id=? AND project_id=?',
-        body.character_name != null ? requireString(body.character_name) : row.character_name,
-        body.fact != null ? requireString(body.fact) : row.fact,
-        body.source != null ? requireString(body.source) : row.source,
-        body.certainty != null ? requireString(body.certainty) : row.certainty,
-        id, projectId)
-    return one('SELECT * FROM knowledge_changes WHERE id=? AND project_id=?', id, projectId)
-}
-
-function deleteMemoryRow(projectId: string, id: string, table: 'events' | 'foreshadowings' | 'knowledge_changes') {
+function deleteMemoryRow(projectId: string, id: string, table: 'events' | 'foreshadowings') {
     projectById(projectId)
     const row = one(`SELECT 1
                      FROM ${table}
@@ -1962,7 +1920,7 @@ function deleteCharacterOrEntity(projectId: string, id: string, kind: 'character
         if (kind === 'character') {
             run('UPDATE events SET subject_id=? WHERE project_id=? AND subject_id=?', existing.name, projectId, id)
         }
-        // 状态变化历史通过外键级联删除；knowledge_changes.character_id 置空但保留认知记录。
+        // 状态变化历史通过外键级联删除；已确认事件保留。
         run(`DELETE FROM ${table} WHERE id=? AND project_id=?`, id, projectId)
     })
     return {deleted: true, id}

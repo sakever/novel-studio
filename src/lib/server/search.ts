@@ -11,7 +11,6 @@ export type SearchOptions = {
         chapterIds?: Set<string>
         chapterNumbers?: Set<number>
         eventIds?: Set<string>
-        knowledgeIds?: Set<string>
         foreshadowingIds?: Set<string>
     }
 }
@@ -517,33 +516,6 @@ function searchMemory(projectId: string, units: QueryUnit[], opts: SearchOptions
         }, ev, chapterNumber, 0.10)
     }
 
-    const knowledgeParams: any[] = [projectId]
-    let knowledgeSql = `SELECT id, chapter_id, chapter_number, character_name, fact, source
-                        FROM knowledge_changes
-                        WHERE project_id = ?
-                          AND canon_status = 'confirmed'`
-    if (opts.beforeNumber !== undefined) {
-        knowledgeSql += ' AND chapter_number < ?'
-        knowledgeParams.push(opts.beforeNumber)
-    }
-    for (const row of all(knowledgeSql, ...knowledgeParams)) {
-        if (exclude?.knowledgeIds?.has(String(row.id))) continue
-        const chapterNumber = row.chapter_number != null ? Number(row.chapter_number) : null
-        const fields = {fact: String(row.fact || ''), character_name: String(row.character_name || ''), source: String(row.source || '')}
-        const ev = evaluateRow(units, fields, {fact: 2.5, character_name: 2.0, source: 1.0}, 'character_name')
-        if (ev.score <= 0) continue
-        push({
-            kind: 'knowledge',
-            id: String(row.id),
-            title: fields.character_name || '人物认知',
-            snippet: pickMemorySnippet(fields, ev.fieldNeedles, ['fact', 'character_name', 'source']),
-            chapter_id: row.chapter_id ? String(row.chapter_id) : null,
-            chapter_number: chapterNumber,
-            matched_terms: [],
-            score: 0,
-        }, ev, chapterNumber, 0.10)
-    }
-
     const foreshadowParams: any[] = [projectId]
     let foreshadowSql = `SELECT id, label, description, introduced_chapter, planned_payoff, status
                          FROM foreshadowings
@@ -644,7 +616,7 @@ function limitManual(results: SearchResult[], limit: number): SearchResult[] {
     return picked.sort(SORT_DESC)
 }
 
-const CONTEXT_CAPS: Record<SearchResultKind, number> = {chapter: 4, event: 2, knowledge: 2, foreshadowing: 1, character: 0, entity: 0}
+const CONTEXT_CAPS: Record<SearchResultKind, number> = {chapter: 4, event: 2, foreshadowing: 1, character: 0, entity: 0}
 const CONTEXT_BUDGET = 1100
 
 function limitContext(results: SearchResult[]): SearchResult[] {

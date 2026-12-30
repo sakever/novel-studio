@@ -29,7 +29,6 @@ const memory: Memory = {
         {id: 'ws-style', category: 'style', parent_id: null, title: '文风档案', content: '文风：克制', sort_order: 0},
     ],
     events: [{id: 'ev1', description: '林舟在灯塔找到铜钥匙', story_time: '雾潮前夜', chapter_number: 1}],
-    knowledge_changes: [{id: 'k1', character_name: '林舟', fact: '钥匙能打开档案室', source: '守塔人', certainty: 'confirmed', chapter_number: 1}],
     foreshadowings: [{id: 'f1', label: '海鸟徽记', description: '与失踪船长有关', planned_payoff: '揭示船长身份', status: 'open', introduced_chapter: 1}],
     summaries: [{id: 'ch1', number: 1, title: '旧灯塔', summary: '林舟找到钥匙。'}],
     pending_proposals: 2,
@@ -98,8 +97,6 @@ test('buildMaterialView 从人物、实体、记忆中心与写作方法库派�
     assert.equal(byId.get('summary:ch1')?.title, '第 1 章 · 旧灯塔')
     assert.equal(byId.get('event:ev1')?.kind, '事件')
     assert.ok(byId.get('event:ev1')?.content.includes('故事时间：雾潮前夜'))
-    assert.equal(byId.get('knowledge:k1')?.kind, '知识')
-    assert.ok(byId.get('knowledge:k1')?.title.includes('林舟'))
     assert.equal(byId.get('foreshadowing:f1')?.title, '海鸟徽记')
     assert.ok(byId.get('foreshadowing:f1')?.content.includes('未回收'))
     assert.equal(byId.get('memory:root')?.source?.view, 'memory')
@@ -115,7 +112,7 @@ test('buildMaterialView 跳过空分类，不产生空树节点', () => {
     const emptyProject: Project = {...project, premise: '', world_bible: '', story_outline: '', style_guide: ''}
     const emptyMemory: Memory = {
         ...memory, characters: [], entities: [], world_settings: [], events: [],
-        knowledge_changes: [], foreshadowings: [], summaries: [],
+        foreshadowings: [], summaries: [],
     }
     const nodes = buildMaterialView({project: emptyProject, memory: emptyMemory, methodologies: []})
     assert.deepEqual(nodes, [])

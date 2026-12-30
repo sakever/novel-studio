@@ -82,10 +82,6 @@ export const api = {
         request(`/projects/${projectId}/memory/foreshadowings/${id}`, {method: 'PATCH', body: JSON.stringify(patch)}),
     deleteForeshadowing: (projectId: string, id: string) =>
         request(`/projects/${projectId}/memory/foreshadowings/${id}`, {method: 'DELETE'}),
-    updateKnowledge: (projectId: string, id: string, patch: Record<string, unknown>) =>
-        request(`/projects/${projectId}/memory/knowledge/${id}`, {method: 'PATCH', body: JSON.stringify(patch)}),
-    deleteKnowledge: (projectId: string, id: string) =>
-        request(`/projects/${projectId}/memory/knowledge/${id}`, {method: 'DELETE'}),
     generateCharacters: (projectId: string, payload: { query: string; instruction?: string }) =>
         request<GeneratedCharactersResult>(
             `/projects/${projectId}/characters/generate`,

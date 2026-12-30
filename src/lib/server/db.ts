@@ -68,13 +68,6 @@ CREATE TABLE IF NOT EXISTS events (
   description TEXT NOT NULL DEFAULT '', story_time TEXT NOT NULL DEFAULT '',
   canon_status TEXT NOT NULL DEFAULT 'confirmed', payload_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS knowledge_changes (
-  id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-  character_id TEXT REFERENCES characters(id) ON DELETE SET NULL, character_name TEXT NOT NULL,
-  fact TEXT NOT NULL, source TEXT NOT NULL DEFAULT '', certainty TEXT NOT NULL DEFAULT 'confirmed',
-  chapter_id TEXT REFERENCES chapters(id) ON DELETE SET NULL, chapter_number INTEGER NOT NULL DEFAULT 0,
-  canon_status TEXT NOT NULL DEFAULT 'confirmed', created_at TEXT NOT NULL
-);
 CREATE TABLE IF NOT EXISTS foreshadowings (
   id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   label TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', introduced_chapter INTEGER NOT NULL DEFAULT 0,
@@ -91,7 +84,6 @@ CREATE VIRTUAL TABLE IF NOT EXISTS chapter_fts USING fts5(
   chapter_id UNINDEXED, project_id UNINDEXED, title, outline, body, summary, tokenize='trigram'
 );
 CREATE INDEX IF NOT EXISTS idx_chapters_project_number ON chapters(project_id, number);
-CREATE INDEX IF NOT EXISTS idx_knowledge_project_chapter ON knowledge_changes(project_id, chapter_number);
 CREATE INDEX IF NOT EXISTS idx_character_history_chapter ON character_state_history(character_id, chapter_number);
 CREATE INDEX IF NOT EXISTS idx_entity_history_chapter ON entity_state_history(entity_id, chapter_number);
 CREATE INDEX IF NOT EXISTS idx_entities_project ON entities(project_id, entity_type);

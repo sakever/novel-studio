@@ -9,7 +9,7 @@ export type MaterialSourceInfo = {
  * 素材树节点是现有领域数据的派生视图：
  * - 世界观设定：project.world_bible / premise / story_outline / style_guide
  * - 人物与实体：characters / entities（profile 可含 Markdown 标题层级）
- * - 记忆中心：summaries / events / knowledge_changes / foreshadowings
+ * - 记忆中心：summaries / events / foreshadowings
  * - 写作方法库：methodologies
  * 节点不是独立存储的素材记录；id 为合成引用 id，source 指向可编辑的来源页面。
  */

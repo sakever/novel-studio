@@ -61,7 +61,6 @@ export type Memory = {
     entities: Entity[];
     world_settings: WorldSetting[];
     events: any[];
-    knowledge_changes: any[];
     foreshadowings: any[];
     summaries: any[];
     pending_proposals: number
@@ -94,7 +93,7 @@ export type Methodology = {
     sort_order?: number
 }
 
-export type SearchResultKind = 'chapter' | 'event' | 'knowledge' | 'foreshadowing' | 'character' | 'entity'
+export type SearchResultKind = 'chapter' | 'event' | 'foreshadowing' | 'character' | 'entity'
 export type SearchResult = {
     kind: SearchResultKind;
     id: string;

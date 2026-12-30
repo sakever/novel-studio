@@ -177,10 +177,9 @@ export function buildMaterialView(input: {project: Project; memory: Memory; meth
 
     // ---------- 记忆中心 ----------
     const events = memory.events || []
-    const knowledge = memory.knowledge_changes || []
     const foreshadowings = memory.foreshadowings || []
     const summaries = memory.summaries || []
-    if (events.length || knowledge.length || foreshadowings.length || summaries.length) {
+    if (events.length || foreshadowings.length || summaries.length) {
         const source: MaterialSourceInfo = {view: 'memory', label: '打开记忆中心'}
         add({id: 'memory:root', parent_id: null, kind: '记忆', title: '记忆中心', content: '', source})
 
@@ -209,24 +208,6 @@ export function buildMaterialView(input: {project: Project; memory: Memory; meth
                 add({
                     id: `event:${row.id || index}`, parent_id: 'memory:events',
                     kind: '事件', title, content: lines.join('\n'), source,
-                })
-            })
-        }
-
-        if (knowledge.length) {
-            add({id: 'memory:knowledge', parent_id: 'memory:root', kind: '知识', title: '人物认知', content: '', source})
-            knowledge.forEach((row: any, index: number) => {
-                const fact = String(row.fact || '').trim()
-                const lines = [
-                    `事实：${fact}`,
-                    `来源：${row.source || '未记录'}`,
-                    `确定度：${row.certainty || 'confirmed'}`,
-                    row.chapter_number ? `来源章节：第 ${row.chapter_number} 章` : '',
-                ].filter(Boolean)
-                add({
-                    id: `knowledge:${row.id || index}`, parent_id: 'memory:knowledge', kind: '知识',
-                    title: `${row.character_name || '角色'} · ${truncate(fact, 22) || '认知'}`,
-                    content: lines.join('\n'), source,
                 })
             })
         }

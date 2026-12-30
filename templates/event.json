@@ -9,7 +9,6 @@
   "description": "明确发生了什么",
   "before": {},
   "after": {},
-  "knowledge_scope": ["character_0001"],
   "evidence": "章节正文中的依据",
   "canon_status": "confirmed"
 }

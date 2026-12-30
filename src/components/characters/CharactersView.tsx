@@ -284,7 +284,7 @@ export default function CharactersView(p: Props) {
                                             删除{selected.kind === 'character' ? '人物' : '实体'}「{selected.name}」？
                                         </AlertDialogTitle>
                                         <AlertDialogDescription>
-                                            将永久删除该档案及其状态变化记录，已确认的故事事件与人物认知会保留。此操作无法恢复。
+                                            将永久删除该档案及其状态变化记录，已确认的故事事件会保留。此操作无法恢复。
                                         </AlertDialogDescription>
                                     </AlertDialogHeader>
                                     <AlertDialogFooter>

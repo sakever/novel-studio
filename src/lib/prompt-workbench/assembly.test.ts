@@ -136,6 +136,30 @@ test('无兜底块时未命中素材进入未拼入警告，空输入与空文�
     assert.equal(result.prompt, '只输出正文。')
 })
 
+test('previous 章节引用按当前章节定位上一章，无上一章时给出缺失警告', () => {
+    const second: Chapter = {...chapter, id: 'c2', number: 3, title: '第三章', body: '第三章正文', outline: '第三章章纲'}
+    const tpl = template({
+        blocks: [
+            {id: 'body', type: 'input', title: '上一章', text: '【上一章】', key: 'prev', defaultSource: {type: 'chapter', chapterId: 'previous', field: 'body'}},
+            {id: 'outline', type: 'input', title: '上一章章纲', text: '【上一章章纲】', key: 'prev_outline', defaultSource: {type: 'chapter', chapterId: 'previous', field: 'outline'}},
+        ],
+        output_instruction: '',
+    })
+    const found = buildPrompt({
+        nodes: [], template: tpl, selection: {}, inputs: {},
+        chapters: [chapter, second], currentChapterId: 'c2',
+    })
+    assert.ok(found.prompt.includes('【上一章】\n\n已有正文内容'))
+    assert.ok(found.prompt.includes('【上一章章纲】\n\n章纲内容'))
+
+    const missing = buildPrompt({
+        nodes: [], template: tpl, selection: {}, inputs: {},
+        chapters: [chapter], currentChapterId: 'c1',
+    })
+    assert.ok(missing.warnings.some(warning => warning.code === 'input_missing' && warning.message.includes('没有上一章')))
+    assert.equal(missing.prompt, '')
+})
+
 test('输入来源缺失给出警告，JSON 模板最后追加契约', () => {
     const tpl = template({
         output_mode: 'json',

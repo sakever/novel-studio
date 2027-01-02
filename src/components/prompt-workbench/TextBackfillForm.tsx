@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react'
+import {useEffect, useRef, useState} from 'react'
 import {ClipboardPaste, FileText} from 'lucide-react'
 import {api, isConflict} from '@/lib/api'
 import {flash} from '@/lib/toast'
@@ -46,6 +46,13 @@ export default function TextBackfillForm(p: Props) {
     const [appliedKey, setAppliedKey] = useState('')
     const [localBusy, setLocalBusy] = useState('')
     const [error, setError] = useState('')
+    const outputRef = useRef<HTMLTextAreaElement>(null)
+
+    // 流式生成时保持输出框滚动到最新内容。
+    useEffect(() => {
+        if (!p.generating || !outputRef.current) return
+        outputRef.current.scrollTop = outputRef.current.scrollHeight
+    }, [rawOutput, p.generating])
 
     useEffect(() => {
         const mode = template.default_backfill.mode
@@ -158,11 +165,16 @@ export default function TextBackfillForm(p: Props) {
 
     return <div className="space-y-4">
         <label className="grid gap-1.5">
-            <span className={labelClass}>AI 输出文本</span>
-            <textarea value={rawOutput} rows={7} aria-label="AI 输出文本"
+            <span className="flex items-center justify-between gap-2">
+                <span className={labelClass}>AI 输出文本</span>
+                {p.generating && <span className="type-caption text-primary">实时接收中 · {output.length} 字</span>}
+            </span>
+            <textarea ref={outputRef} value={rawOutput} rows={7} aria-label="AI 输出文本"
                       readOnly={p.generating}
                       className={cn(textareaClass, 'min-h-36 font-serif', p.generating && 'opacity-80')}
-                      placeholder="点击拼接台「调用模型生成」，或把网页 AI 生成的正文粘贴到这里，然后在下面选择回填目标…"
+                      placeholder={p.generating
+                          ? '模型正在生成，正文会实时写入这里…'
+                          : '点击拼接台「调用模型生成」，或把网页 AI 生成的正文粘贴到这里，然后在下面选择回填目标…'}
                       onChange={event => { p.onRawOutputChange(event.target.value); setError('') }}/>
         </label>
 

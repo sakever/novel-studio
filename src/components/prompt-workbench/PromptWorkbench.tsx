@@ -77,6 +77,7 @@ export default function PromptWorkbench({
     const [manualPrompt, setManualPrompt] = useState<string | null>(null)
     const [promptView, setPromptView] = useState<'blocks' | 'full'>('blocks')
     const [rawOutput, setRawOutput] = useState('')
+    const [reasoningOutput, setReasoningOutput] = useState('')
     const [generation, setGeneration] = useState<GenerationState>({status: 'idle'})
     const generationControllerRef = useRef<AbortController | null>(null)
     const [studioMode, setStudioMode] = useState<'write' | 'assemble'>('write')
@@ -248,6 +249,7 @@ export default function PromptWorkbench({
         generationControllerRef.current = null
         controller?.abort()
         setRawOutput('')
+        setReasoningOutput('')
         setGeneration({status: 'idle'})
     }, [currentTemplateId])
 
@@ -262,11 +264,14 @@ export default function PromptWorkbench({
         const controller = new AbortController()
         generationControllerRef.current = controller
         setRawOutput('')
+        setReasoningOutput('')
         setGeneration({status: 'streaming'})
         try {
             const response = await api.generateStream(project.id, {prompt}, controller.signal)
             const done = await readModelStream(response, text => {
                 if (generationControllerRef.current === controller) setRawOutput(prev => prev + text)
+            }, text => {
+                if (generationControllerRef.current === controller) setReasoningOutput(prev => prev + text)
             })
             if (generationControllerRef.current !== controller) return
             generationControllerRef.current = null
@@ -382,7 +387,7 @@ export default function PromptWorkbench({
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
             <BackfillPanel projectId={project.id} project={sourceProject ?? project} template={template}
                            chapter={chapter} dirty={dirty} appBusy={busy}
-                           rawOutput={rawOutput} onRawOutputChange={setRawOutput}
+                           rawOutput={rawOutput} reasoningOutput={reasoningOutput} onRawOutputChange={setRawOutput}
                            generation={generation} onStopGeneration={stopGeneration}
                            onSaveChapter={onSaveChapter} onRefreshSources={refreshSources}
                            onImported={ids => setHighlightIds(ids)}

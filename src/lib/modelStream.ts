@@ -2,9 +2,13 @@ export type ModelStreamDone = { is_demo?: boolean; model?: string }
 
 /**
  * 读取服务端代理的模型流式响应（SSE）：
- * delta 增量回调，error 抛错，done 返回模型与是否为演示模式。
+ * delta 增量回调，reasoning 思考过程回调，error 抛错，done 返回模型与是否为演示模式。
  */
-export async function readModelStream(response: Response, onDelta: (text: string) => void): Promise<ModelStreamDone> {
+export async function readModelStream(
+    response: Response,
+    onDelta: (text: string) => void,
+    onReasoning?: (text: string) => void,
+): Promise<ModelStreamDone> {
     if (!response.ok) {
         const error = await response.json().catch(() => ({}))
         throw new Error(typeof error.detail === 'string' ? error.detail : `生成失败 (${response.status})`)
@@ -26,6 +30,7 @@ export async function readModelStream(response: Response, onDelta: (text: string
                 if (data) {
                     const payload = JSON.parse(data)
                     if (event === 'delta' && typeof payload.text === 'string') onDelta(payload.text)
+                    if (event === 'reasoning' && typeof payload.text === 'string') onReasoning?.(payload.text)
                     if (event === 'error') throw new Error(payload.message || '模型生成失败')
                     if (event === 'done') return payload as ModelStreamDone
                 }

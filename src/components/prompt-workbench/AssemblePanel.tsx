@@ -13,7 +13,7 @@ import type {
     PromptBlock,
     PromptTemplate,
 } from '@/lib/prompt-workbench/types'
-import {decodeInputSource, encodeInputSource} from '@/lib/prompt-workbench/input-source'
+import {decodeInputSource, encodeInputSource, resolveChapterRef} from '@/lib/prompt-workbench/input-source'
 import {chapterDisplayName} from '@/lib/prompt-workbench/display'
 import {getNodePath, indexNodes} from '@/lib/prompt-workbench/selection'
 import {cn} from '@/lib/utils'
@@ -72,11 +72,18 @@ function InputBlockControl(p: {
     const nodesById = useMemo(() => indexNodes(nodes), [nodes])
     const encoded = encodeInputSource(runtime.source)
 
+    const previousChapter = useMemo(
+        () => resolveChapterRef(chapters, chapter?.id ?? null, 'previous'),
+        [chapters, chapter?.id],
+    )
+
     const optionsValid = useMemo(() => {
         const valid = new Set<string>(['custom'])
         if (chapter) {
             valid.add('chapter:current:body')
             valid.add('chapter:current:outline')
+            valid.add('chapter:previous:body')
+            valid.add('chapter:previous:outline')
         }
         for (const item of chapters) {
             valid.add(`chapter:${item.id}:body`)
@@ -97,8 +104,7 @@ function InputBlockControl(p: {
         const source: InputSource = runtime.source
         if (source.type === 'custom') return runtime.customText
         if (source.type === 'chapter') {
-            const chapterId = source.chapterId === 'current' ? chapter?.id : source.chapterId
-            const found = chapters.find(item => item.id === chapterId)
+            const found = resolveChapterRef(chapters, chapter?.id ?? null, source.chapterId)
             return found ? found[source.field] : ''
         }
         return nodesById.get(source.nodeId)?.content || ''
@@ -106,7 +112,7 @@ function InputBlockControl(p: {
 
     const source = runtime.source
     const resolvedChapter = source.type === 'chapter'
-        ? chapters.find(item => item.id === (source.chapterId === 'current' ? chapter?.id : source.chapterId))
+        ? resolveChapterRef(chapters, chapter?.id ?? null, source.chapterId)
         : undefined
 
     return <div className="space-y-2.5">
@@ -122,6 +128,12 @@ function InputBlockControl(p: {
                     <optgroup label={`当前章节：${chapterDisplayName(chapter)}`}>
                         <option value="chapter:current:body">当前章节正文</option>
                         <option value="chapter:current:outline">当前章节章纲</option>
+                    </optgroup>
+                )}
+                {chapter && previousChapter && (
+                    <optgroup label={`上一章：${chapterDisplayName(previousChapter)}`}>
+                        <option value="chapter:previous:body">上一章正文</option>
+                        <option value="chapter:previous:outline">上一章章纲</option>
                     </optgroup>
                 )}
                 {chapters.length > 0 && (

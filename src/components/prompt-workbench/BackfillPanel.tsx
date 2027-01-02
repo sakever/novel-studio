@@ -1,3 +1,4 @@
+import {useEffect, useRef} from 'react'
 import {AlertTriangle, Check, ClipboardPaste, LoaderCircle, Square} from 'lucide-react'
 import {Button} from '@/components/ui/button'
 import type {Chapter, Project} from '@/lib/types'
@@ -14,6 +15,7 @@ type Props = {
     dirty: boolean
     appBusy?: string
     rawOutput: string
+    reasoningOutput?: string
     onRawOutputChange: (value: string) => void
     generation: GenerationState
     onStopGeneration: () => void
@@ -23,12 +25,20 @@ type Props = {
     onOpenDocument: () => void
 }
 
-function GenerationBanner({generation, onStop}: {generation: GenerationState; onStop: () => void}) {
+function GenerationBanner({generation, onStop, reasoningActive, hasOutput}: {
+    generation: GenerationState;
+    onStop: () => void;
+    reasoningActive: boolean;
+    hasOutput: boolean;
+}) {
     if (generation.status === 'idle') return null
     if (generation.status === 'streaming') {
+        const label = hasOutput
+            ? '正在接收模型输出，内容会实时写入下方输出区…'
+            : reasoningActive ? '模型正在思考，思考过程会实时显示在下方…' : '正在调用模型生成，内容会实时写入下方输出区…'
         return <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/[0.06] px-3 py-2 type-caption text-primary">
             <span className="flex items-center gap-1.5">
-                <LoaderCircle size={14} className="animate-spin"/>正在调用模型生成，内容会实时写入下方输出区…
+                <LoaderCircle size={14} className="animate-spin"/>{label}
             </span>
             <Button type="button" variant="outline" size="xs" onClick={onStop}>
                 <Square size={11}/>停止生成
@@ -56,6 +66,27 @@ function GenerationBanner({generation, onStop}: {generation: GenerationState; on
     </div>
 }
 
+/** 推理模型的思考过程：生成中实时展示并自动滚动，结束后折叠保留。 */
+function ReasoningTrace({text, active}: {text: string; active: boolean}) {
+    const preRef = useRef<HTMLPreElement>(null)
+    useEffect(() => {
+        if (active && preRef.current) preRef.current.scrollTop = preRef.current.scrollHeight
+    }, [text, active])
+    if (!text) return null
+    if (!active) {
+        return <details className="rounded-md border border-line bg-panel-raised/30 p-2.5 type-caption text-muted-foreground">
+            <summary className="cursor-pointer">模型思考过程（{text.length} 字）</summary>
+            <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap font-serif type-caption text-muted-foreground">{text}</pre>
+        </details>
+    }
+    return <div className="space-y-1 rounded-md border border-line bg-panel-raised/30 p-2.5">
+        <p className="flex items-center gap-1.5 type-caption text-primary">
+            <LoaderCircle size={13} className="animate-spin"/>模型思考中（{text.length} 字）
+        </p>
+        <pre ref={preRef} className="max-h-40 overflow-auto whitespace-pre-wrap font-serif type-caption text-muted-foreground">{text}</pre>
+    </div>
+}
+
 /** 回填面板内容：按模板输出模式显示文本回填或 JSON 回填；写入现有领域数据而非独立素材库。 */
 export default function BackfillPanel(p: Props) {
     if (!p.template) {
@@ -65,6 +96,8 @@ export default function BackfillPanel(p: Props) {
     }
     const jsonTargetLabel = p.template.json_target === 'character' ? '保存为人物档案' : '追加到世界观设定'
     const generating = p.generation.status === 'streaming'
+    const reasoningOutput = p.reasoningOutput || ''
+    const hasOutput = p.rawOutput.trim().length > 0
     return <div className="space-y-4">
         <div className="space-y-1">
             <h3 className={panelTitleClass}><ClipboardPaste size={15} className="text-primary"/>回填结果</h3>
@@ -72,7 +105,9 @@ export default function BackfillPanel(p: Props) {
                 当前任务：{p.template.name} · {p.template.output_mode === 'json' ? `JSON → ${jsonTargetLabel}` : '文本 → 章节 / 世界观设定 / 写作方法库'}
             </p>
         </div>
-        <GenerationBanner generation={p.generation} onStop={p.onStopGeneration}/>
+        <GenerationBanner generation={p.generation} onStop={p.onStopGeneration}
+                          reasoningActive={!!reasoningOutput} hasOutput={hasOutput}/>
+        <ReasoningTrace text={reasoningOutput} active={generating && !hasOutput}/>
         {p.template.output_mode === 'text' ? (
             <TextBackfillForm projectId={p.projectId} project={p.project} template={p.template}
                               chapter={p.chapter} dirty={p.dirty} appBusy={p.appBusy}

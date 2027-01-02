@@ -110,7 +110,7 @@ export default function ChapterWritingDesk({chapter, busy, dirty, onEdit, onSave
                     <span className="type-caption text-muted-foreground">{bodyChars} 字</span>
                 </div>
                 <div className="min-h-0 flex-1 px-3 pb-3 lg:px-6 lg:pb-5">
-                    <div className="mx-auto flex h-full w-full max-w-[46em] flex-col">
+                    <div className="flex h-full w-full flex-col">
                         <textarea value={chapter.body} disabled={disabled}
                                   aria-label="章节正文"
                                   className={cn(editorClass, 'min-h-[420px] flex-1 resize-none px-5 py-4 font-serif type-reading lg:min-h-0')}

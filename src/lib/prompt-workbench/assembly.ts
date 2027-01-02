@@ -11,6 +11,7 @@ import type {
     PromptBlock,
 } from './types'
 import {childrenByParent, computeEffectiveSelection, indexNodes} from './selection'
+import {resolveChapterRef} from './input-source'
 
 function fieldTypeLabel(field: JsonFieldNode): string {
     if (field.type === 'text') return 'string（长文本）'
@@ -59,10 +60,14 @@ function resolveInputContent(
     const source: InputSource = runtime.source
     if (source.type === 'custom') return {content: runtime.customText}
     if (source.type === 'chapter') {
-        const chapterId = source.chapterId === 'current' ? context.currentChapterId : source.chapterId
-        if (!chapterId) return {content: '', missing: '当前没有可用章节'}
-        const chapter = context.chapters.find(item => item.id === chapterId)
-        if (!chapter) return {content: '', missing: '引用的章节不存在'}
+        if ((source.chapterId === 'current' || source.chapterId === 'previous') && !context.currentChapterId) {
+            return {content: '', missing: '当前没有可用章节'}
+        }
+        const chapter = resolveChapterRef(context.chapters, context.currentChapterId, source.chapterId)
+        if (!chapter) {
+            if (source.chapterId === 'previous') return {content: '', missing: '没有上一章'}
+            return {content: '', missing: '引用的章节不存在'}
+        }
         return {content: source.field === 'outline' ? chapter.outline : chapter.body}
     }
     const node = context.nodesById.get(source.nodeId)

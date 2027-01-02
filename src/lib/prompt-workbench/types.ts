@@ -30,7 +30,7 @@ export type SelectionMap = Record<string, 'include' | 'exclude'>
 
 export type InputSource =
     | {type: 'custom'}
-    | {type: 'chapter'; chapterId: 'current' | string; field: 'body' | 'outline'}
+    | {type: 'chapter'; chapterId: 'current' | 'previous' | string; field: 'body' | 'outline'}
     | {type: 'node'; nodeId: string}
 
 export type InputRuntime = {

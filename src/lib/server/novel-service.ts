@@ -189,6 +189,8 @@ const LLM_MODEL = (process.env.LLM_MODEL || '').trim()
 const LLM_TEMPERATURE = Number(process.env.LLM_TEMPERATURE || 0.85)
 const LLM_MAX_OUTPUT_TOKENS = Number(process.env.LLM_MAX_OUTPUT_TOKENS || 24000)
 const LLM_TIMEOUT_SECONDS = Number(process.env.LLM_TIMEOUT_SECONDS || 180)
+const LLM_STREAM_IDLE_TIMEOUT_SECONDS = Math.max(5, Number(process.env.LLM_STREAM_IDLE_TIMEOUT_SECONDS || LLM_TIMEOUT_SECONDS))
+const LLM_STREAM_MAX_SECONDS = Math.max(60, Number(process.env.LLM_STREAM_MAX_SECONDS || 1800))
 const LLM_MAX_RETRIES = Math.max(0, Number(process.env.LLM_MAX_RETRIES || 1))
 const LLM_ENABLED = Boolean(LLM_API_KEY && LLM_BASE_URL && LLM_MODEL)
 const llmEndpoint = () => LLM_BASE_URL.endsWith('/chat/completions') ? LLM_BASE_URL : `${LLM_BASE_URL}/chat/completions`
@@ -197,7 +199,9 @@ async function llmRequest(system: string, prompt: string, options: {
     temperature?: number;
     maxTokens?: number;
     stream?: boolean;
-    signal?: AbortSignal
+    signal?: AbortSignal;
+    /** 本次请求的超时秒数；传 null 表示不设整体超时（用于由调用方自行管理空闲超时的流式请求）。 */
+    timeoutSeconds?: number | null
 } = {}) {
     if (!LLM_ENABLED) {
         const missing = [!LLM_BASE_URL && 'LLM_BASE_URL', !LLM_API_KEY && 'LLM_API_KEY', !LLM_MODEL && 'LLM_MODEL'].filter(Boolean)
@@ -210,6 +214,10 @@ async function llmRequest(system: string, prompt: string, options: {
     console.log('---------- user ----------')
     console.log(prompt)
     console.log('========== [LLM 请求结束] ==========\n')
+    const timeoutSeconds = options.timeoutSeconds === null ? null : Math.max(5, options.timeoutSeconds ?? LLM_TIMEOUT_SECONDS)
+    const timeoutMs = timeoutSeconds === null ? 0 : timeoutSeconds * 1000
+    const timeoutSignal = timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined
+    const requestSignal = timeoutSignal ? (options.signal ? AbortSignal.any([timeoutSignal, options.signal]) : timeoutSignal) : options.signal
     let lastError = '未知错误'
     for (let attempt = 0; attempt <= LLM_MAX_RETRIES; attempt++) {
         try {
@@ -227,7 +235,7 @@ async function llmRequest(system: string, prompt: string, options: {
                     max_tokens: options.maxTokens ?? LLM_MAX_OUTPUT_TOKENS,
                     ...(options.stream ? {stream: true} : {}),
                 }),
-                signal: options.signal ? AbortSignal.any([AbortSignal.timeout(Math.max(5, LLM_TIMEOUT_SECONDS) * 1000), options.signal]) : AbortSignal.timeout(Math.max(5, LLM_TIMEOUT_SECONDS) * 1000),
+                signal: requestSignal,
                 cache: 'no-store',
             })
             if (response.ok) return response
@@ -244,7 +252,7 @@ async function llmRequest(system: string, prompt: string, options: {
             if (![408, 409, 425, 429, 500, 502, 503, 504].includes(response.status)) break
         } catch (error) {
             lastError = error instanceof Error && error.name === 'TimeoutError'
-                ? `请求超时（${LLM_TIMEOUT_SECONDS}s）`
+                ? `请求超时（${timeoutSeconds ?? LLM_TIMEOUT_SECONDS}s）`
                 : `网络请求失败：${error instanceof Error ? error.message : String(error)}`
             // 用户停止生成时不要触发重试。
             if (options.signal?.aborted) break
@@ -690,13 +698,58 @@ function demoDraft(chapter: SqlRow) {
     return `【演示正文草稿｜第 ${chapter.number} 章】\n\n${chapter.title}\n\n眼前的局面并没有因为沉默而变得简单。主角先确认了周围的动静，又把此前得到的信息在心里重新梳理了一遍。眼下最重要的不是急着行动，而是弄清楚对方究竟想要什么。\n\n风从廊下穿过，带来一阵细微的声响。那声音很轻，却让他停住了脚步。有人来过，而且刻意留下了痕迹。\n\n他没有立刻拆穿，只把那件东西收好，转而提出一个看似无关的问题。对面的人回答得太快，反倒暴露了破绽。\n\n这一次，他终于确定，眼前的阻碍并非偶然。有人正在把他引向另一个方向，而真正的线索，恐怕还藏在更早之前。\n\n他抬起眼，做出了决定。无论对方下一步如何出招，他都不能再被动等待。\n\n> 演示模式：以上是用于体验编辑、保存和审稿流程的占位正文。`
 }
 
-async function streamModelText(system: string, prompt: string, maxTokens: number, signal?: AbortSignal): Promise<AsyncGenerator<string>> {
-    const response = await llmRequest(system, prompt, {temperature: 0.9, maxTokens, stream: true, signal})
+type StreamChunk = { kind: 'content' | 'reasoning'; text: string }
+
+function deltaText(value: unknown): string {
+    if (typeof value === 'string') return value
+    if (Array.isArray(value)) {
+        return value.map(item => typeof item === 'string'
+            ? item
+            : typeof item?.text === 'string' ? item.text : '').join('')
+    }
+    return ''
+}
+
+async function streamModelText(system: string, prompt: string, maxTokens: number, signal?: AbortSignal): Promise<AsyncGenerator<StreamChunk>> {
+    // 流式生成可能持续数分钟：不按总时长截断，改为「连续无新数据」的空闲超时 + 可配置的硬上限。
+    const controller = new AbortController()
+    const abortSignal = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal
+    let idleTimedOut = false
+    let maxTimedOut = false
+    let idleTimer: ReturnType<typeof setTimeout> | undefined
+    const armIdleTimer = () => {
+        if (idleTimer) clearTimeout(idleTimer)
+        idleTimer = setTimeout(() => {
+            idleTimedOut = true
+            controller.abort()
+        }, LLM_STREAM_IDLE_TIMEOUT_SECONDS * 1000)
+    }
+    const maxTimer = setTimeout(() => {
+        maxTimedOut = true
+        controller.abort()
+    }, LLM_STREAM_MAX_SECONDS * 1000)
+    const cleanup = () => {
+        if (idleTimer) clearTimeout(idleTimer)
+        clearTimeout(maxTimer)
+    }
+    const timeoutMessage = () => idleTimedOut
+        ? `模型超过 ${LLM_STREAM_IDLE_TIMEOUT_SECONDS} 秒没有返回新内容，已超时。请重试，或在 .env 调大 LLM_STREAM_IDLE_TIMEOUT_SECONDS。`
+        : `模型生成超过 ${LLM_STREAM_MAX_SECONDS} 秒仍未结束，已超时。请重试、缩短目标字数，或在 .env 调大 LLM_STREAM_MAX_SECONDS。`
+    armIdleTimer()
+    let response: Response
+    try {
+        response = await llmRequest(system, prompt, {temperature: 0.9, maxTokens, stream: true, signal: abortSignal, timeoutSeconds: null})
+    } catch (error) {
+        cleanup()
+        if (idleTimedOut || maxTimedOut) fail(timeoutMessage(), 504)
+        throw error
+    }
     if (!response.body || !response.headers.get('content-type')?.toLowerCase().includes('text/event-stream')) {
+        cleanup()
         fail('模型接口没有返回 SSE，请确认中转站支持流式响应。', 502)
     }
 
-    async function* read() {
+    async function* read(): AsyncGenerator<StreamChunk> {
         const reader = response.body!.getReader()
         const decoder = new TextDecoder()
         let pending = ''
@@ -704,13 +757,21 @@ async function streamModelText(system: string, prompt: string, maxTokens: number
         let received = false
         try {
             while (true) {
-                const {value, done} = await reader.read()
+                let chunk: ReadableStreamReadResult<Uint8Array>
+                try {
+                    chunk = await reader.read()
+                } catch (error) {
+                    if (idleTimedOut || maxTimedOut) fail(timeoutMessage(), 504)
+                    throw error
+                }
+                const {value, done} = chunk
                 if (done) break
+                armIdleTimer()
                 pending += decoder.decode(value, {stream: true})
-                let boundary = pending.indexOf('\n\n')
-                while (boundary >= 0) {
-                    const block = pending.slice(0, boundary)
-                    pending = pending.slice(boundary + 2)
+                let boundary = /\r?\n\r?\n/.exec(pending)
+                while (boundary) {
+                    const block = pending.slice(0, boundary.index)
+                    pending = pending.slice(boundary.index + boundary[0].length)
                     const data = block.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n')
                     if (data === '[DONE]') {
                         finished = true;
@@ -725,22 +786,32 @@ async function streamModelText(system: string, prompt: string, maxTokens: number
                         }
                         if (payload.error) fail('模型接口在生成过程中返回错误，请重试。', 502)
                         const choice = payload.choices?.[0]
-                        const delta = choice?.delta?.content
-                        if (typeof delta === 'string' && delta) {
+                        const delta = choice?.delta
+                        // 推理模型（如 Gemini/DeepSeek 系中转）会先流式输出思考过程，再输出正式内容。
+                        const reasoning = deltaText(delta?.reasoning_content) || deltaText(delta?.reasoning) || deltaText(delta?.thinking)
+                        if (reasoning) {
+                            yield {kind: 'reasoning', text: reasoning}
+                        }
+                        const content = deltaText(delta?.content)
+                        if (content) {
                             received = true;
-                            yield delta
+                            yield {kind: 'content', text: content}
                         }
                         if (choice?.finish_reason === 'stop') finished = true
                         else if (choice?.finish_reason) fail('模型提前停止了正文生成，请重试或缩短目标字数。', 502)
                     }
-                    boundary = pending.indexOf('\n\n')
+                    boundary = /\r?\n\r?\n/.exec(pending)
                 }
                 if (finished) break
             }
         } finally {
+            cleanup()
             await reader.cancel().catch(() => undefined)
         }
-        if (!finished) fail('模型流式响应意外中断，请重试。', 502)
+        if (!finished) {
+            if (idleTimedOut || maxTimedOut) fail(timeoutMessage(), 504)
+            fail('模型流式响应意外中断，请重试。', 502)
+        }
         if (!received) fail('模型未返回正文内容。', 502)
     }
 
@@ -1993,9 +2064,9 @@ export async function createPromptStream(projectId: string, body: any, signal?: 
                     for (let index = 0; index < message.length; index += 30) controller.enqueue(event('delta', {text: message.slice(index, index + 30)}))
                 } else {
                     model = LLM_MODEL
-                    for await (const text of await streamModelText(system, prompt, LLM_MAX_OUTPUT_TOKENS, signal)) {
+                    for await (const chunk of await streamModelText(system, prompt, LLM_MAX_OUTPUT_TOKENS, signal)) {
                         if (signal?.aborted) break
-                        controller.enqueue(event('delta', {text}))
+                        controller.enqueue(event(chunk.kind === 'reasoning' ? 'reasoning' : 'delta', {text: chunk.text}))
                     }
                 }
                 controller.enqueue(event('done', {is_demo: isDemo, model}))
@@ -2037,9 +2108,9 @@ export async function createDraftStream(projectId: string, chapterId: string, bo
                     for (let index = 0; index < draft.length; index += 40) controller.enqueue(event('delta', {text: draft.slice(index, index + 40)}))
                 } else {
                     model = LLM_MODEL
-                    for await (const text of await streamModelText(SYSTEM_AUTHOR, prompt, targetWords * 2, signal)) {
+                    for await (const chunk of await streamModelText(SYSTEM_AUTHOR, prompt, targetWords * 2, signal)) {
                         if (signal?.aborted) break
-                        controller.enqueue(event('delta', {text}))
+                        if (chunk.kind === 'content') controller.enqueue(event('delta', {text: chunk.text}))
                     }
                 }
                 controller.enqueue(event('done', {source_revision: chapter.updated_at, is_demo: isDemo, model}))

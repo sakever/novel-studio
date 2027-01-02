@@ -279,7 +279,9 @@ export default function TemplateEditorSheet(p: Props) {
                 ? 'node'
                 : sourceValue.chapterId === 'current'
                     ? `chapter:${sourceValue.field}`
-                    : 'chapter:specific'
+                    : sourceValue.chapterId === 'previous'
+                        ? `previous:${sourceValue.field}`
+                        : 'chapter:specific'
         const setSource = (next: InputSource) => patchBlock(index, {defaultSource: next})
         const nodeExists = sourceValue.type === 'node' && nodes.some(node => node.id === sourceValue.nodeId)
         return <div className="grid gap-1.5 sm:grid-cols-2">
@@ -290,6 +292,8 @@ export default function TemplateEditorSheet(p: Props) {
                     if (value === 'custom') setSource({type: 'custom'})
                     else if (value === 'chapter:body' || value === 'chapter:outline') {
                         setSource({type: 'chapter', chapterId: 'current', field: value === 'chapter:body' ? 'body' : 'outline'})
+                    } else if (value === 'previous:body' || value === 'previous:outline') {
+                        setSource({type: 'chapter', chapterId: 'previous', field: value === 'previous:body' ? 'body' : 'outline'})
                     } else if (value === 'node') {
                         setSource({type: 'node', nodeId: sourceValue.type === 'node' ? sourceValue.nodeId : nodes[0]?.id || ''})
                     }
@@ -297,6 +301,8 @@ export default function TemplateEditorSheet(p: Props) {
                     <option value="custom">自定义文本（运行时填写）</option>
                     <option value="chapter:body">当前章节正文</option>
                     <option value="chapter:outline">当前章节章纲</option>
+                    <option value="previous:body">上一章正文</option>
+                    <option value="previous:outline">上一章章纲</option>
                     <option value="node">固定素材节点</option>
                     {primary === 'chapter:specific' && sourceValue.type === 'chapter' && (
                         <option value="chapter:specific">指定章节 {sourceValue.chapterId} / {sourceValue.field === 'body' ? '正文' : '章纲'}</option>
